@@ -2,6 +2,7 @@
 
 Usage: python -m model_service.bench eval/photos [--top-k 3] [--threads N]
        [--repeat N] [--output eval/results/bench.md]
+       [--save-predictions eval/results/predictions.json]
 
 Runs in-process rather than over HTTP so the numbers measure the model alone
 (decode + preprocess + inference), and memory is exactly what the model
@@ -12,6 +13,7 @@ physical core with 2 hyperthreads:  taskset -c 0,1 python -m ... --threads 2
 """
 
 import argparse
+import json
 import os
 import platform
 import resource
@@ -22,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from model_service.classifier import SiglipClassifier, load_labels, prepare_image
+from model_service.classifier import Prediction, SiglipClassifier, load_labels, prepare_image
 from model_service.main import Settings
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -84,6 +86,27 @@ def usable_cpus() -> int:
     return os.cpu_count() or 0
 
 
+def predictions_record(
+    model_id: str, n_labels: int, predictions: dict[str, list[Prediction]]
+) -> dict:
+    """Top-k labels and scores per photo, as saved by --save-predictions.
+
+    Saved so a later recognizer (pgvector instead of /classify) can be checked
+    against exactly what this one returned on the same photos. Photo names only,
+    never the photos: eval photos stay out of git.
+    """
+    return {
+        "model": model_id,
+        "labels": n_labels,
+        "photos": {
+            # Significant digits, not decimals: wrong-photo scores are often
+            # around 1e-5, and rounding those to 0 would hide a regression.
+            name: [{"label_en": p.label_en, "score": float(f"{p.score:.6g}")} for p in preds]
+            for name, preds in sorted(predictions.items())
+        },
+    }
+
+
 def fmt_ms(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.1f} ms"
 
@@ -102,6 +125,9 @@ def main() -> None:
         help="passes over the folder; more samples make p95 meaningful with few photos",
     )
     parser.add_argument("--output", type=Path, help="also write the summary as Markdown here")
+    parser.add_argument(
+        "--save-predictions", type=Path, help="also write each photo's top-k labels as JSON here"
+    )
     args = parser.parse_args()
 
     photos = sorted(p for p in args.folder.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
@@ -120,6 +146,7 @@ def main() -> None:
     peak_after_load = peak_rss_mb()
 
     latencies_ms = []
+    first_pass: dict[str, list[Prediction]] = {}
     for run in range(args.repeat):
         for photo in photos:
             data = photo.read_bytes()
@@ -127,6 +154,7 @@ def main() -> None:
             predictions = classifier.classify(prepare_image(data), top_k=args.top_k)
             latencies_ms.append((time.perf_counter() - start) * 1000)
             if run == 0:  # labels are identical on every pass; print them once
+                first_pass[photo.name] = predictions
                 labels = ", ".join(f"{p.label_en} ({p.score:.3f})" for p in predictions)
                 print(f"{photo.name:<28} {latencies_ms[-1]:7.1f} ms  {labels}")
 
@@ -166,6 +194,12 @@ def main() -> None:
         ]
         args.output.write_text("\n".join(lines))
         print(f"\nwrote {args.output}")
+
+    if args.save_predictions:
+        args.save_predictions.parent.mkdir(parents=True, exist_ok=True)
+        record = predictions_record(settings.model_id, len(classifier.labels), first_pass)
+        args.save_predictions.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote {args.save_predictions}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,146 @@
+{
+  "model": "google/siglip2-base-patch16-224",
+  "labels": 308,
+  "photos": {
+    "balloon.jpeg": [
+      {
+        "label_en": "balloon",
+        "score": 0.162065
+      },
+      {
+        "label_en": "ball",
+        "score": 0.00111949
+      },
+      {
+        "label_en": "cherry",
+        "score": 0.000216514
+      }
+    ],
+    "banana.jpeg": [
+      {
+        "label_en": "banana",
+        "score": 0.320265
+      },
+      {
+        "label_en": "lemon",
+        "score": 0.000811171
+      },
+      {
+        "label_en": "corn",
+        "score": 0.000497137
+      }
+    ],
+    "camera.jpeg": [
+      {
+        "label_en": "camera",
+        "score": 0.0167678
+      },
+      {
+        "label_en": "mirror",
+        "score": 9.0664e-05
+      },
+      {
+        "label_en": "ID card",
+        "score": 8.63383e-05
+      }
+    ],
+    "cat.jpeg": [
+      {
+        "label_en": "cat",
+        "score": 0.0409096
+      },
+      {
+        "label_en": "socks",
+        "score": 0.00455151
+      },
+      {
+        "label_en": "blanket",
+        "score": 0.00259524
+      }
+    ],
+    "dog.jpg": [
+      {
+        "label_en": "dog",
+        "score": 0.00866657
+      },
+      {
+        "label_en": "ball",
+        "score": 0.000210287
+      },
+      {
+        "label_en": "carrot",
+        "score": 0.000189284
+      }
+    ],
+    "eggs.jpeg": [
+      {
+        "label_en": "egg",
+        "score": 0.19396
+      },
+      {
+        "label_en": "basket",
+        "score": 0.00708946
+      },
+      {
+        "label_en": "potato",
+        "score": 0.000443379
+      }
+    ],
+    "house.jpeg": [
+      {
+        "label_en": "building",
+        "score": 3.65313e-05
+      },
+      {
+        "label_en": "door",
+        "score": 3.47576e-05
+      },
+      {
+        "label_en": "ID card",
+        "score": 2.58514e-05
+      }
+    ],
+    "motorcycle.jpeg": [
+      {
+        "label_en": "motorcycle",
+        "score": 0.171408
+      },
+      {
+        "label_en": "bicycle",
+        "score": 0.00128971
+      },
+      {
+        "label_en": "transportation card",
+        "score": 0.000734818
+      }
+    ],
+    "t-shirt.jpg": [
+      {
+        "label_en": "shirt",
+        "score": 0.00496977
+      },
+      {
+        "label_en": "t-shirt",
+        "score": 0.00432445
+      },
+      {
+        "label_en": "ID card",
+        "score": 6.5153e-05
+      }
+    ],
+    "tire.jpeg": [
+      {
+        "label_en": "car",
+        "score": 2.50732e-05
+      },
+      {
+        "label_en": "charger",
+        "score": 1.01021e-05
+      },
+      {
+        "label_en": "heater",
+        "score": 7.9478e-06
+      }
+    ]
+  }
+}

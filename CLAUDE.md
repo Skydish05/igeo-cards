@@ -37,6 +37,7 @@ Update these as they become real; keep them accurate.
   `python -c "import boto3; boto3.client('s3', region_name='ap-northeast-2').create_bucket(Bucket='igeo-cards-local', CreateBucketConfiguration={'LocationConstraint': 'ap-northeast-2'})"`,
   `uvicorn app.main:app --reload --port 8010`, open http://localhost:8010
 - Benchmark model (top-3, latency, peak memory): `python -m model_service.bench eval/photos`
+- Save each photo's top-3 labels as a regression baseline: `python -m model_service.bench eval/photos --save-predictions eval/results/classify_top3_before.json`
 - Benchmark as a 2-vCPU box, saved to eval/results: `taskset -c 0,1 python -m model_service.bench eval/photos --threads 2 --repeat 5 --output eval/results/bench_2vcpu.md`
 - Run locally with Docker (Postgres, model service, API on 127.0.0.1:8000): `docker compose -f infra/docker-compose.yml up --build`
 - Migrate: `alembic upgrade head`
