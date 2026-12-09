@@ -32,6 +32,10 @@ def load_vocabulary(path: Path) -> Vocabulary:
             # tokenizer is case-sensitive, so "ID card" and "id card" are different
             # prompts. The normalized form is only the lookup key.
             label_en = " ".join(row["label_en"].split())
+            # Checked here since the model service no longer reads the CSV: a
+            # blank label would become a word nobody can photograph.
+            if not label_en:
+                raise ValueError(f"{path}: blank label_en")
             key = normalize_label(label_en)
             # Two rows that normalize the same would make the lookup ambiguous.
             if key in vocab:

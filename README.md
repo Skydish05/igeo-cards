@@ -38,7 +38,7 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 | Area | State |
 | --- | --- |
 | Photo upload: type and size checks, resizing, S3 storage | ✅ Built |
-| Recognition with SigLIP 2 zero-shot in a separate model service | ✅ Built (moving to pgvector next) |
+| Recognition: SigLIP 2 image embeddings from a separate model service, matched to words in pgvector | ✅ Built (same top 3 as the old classifier on the bench photos; before/after benchmark next) |
 | Example sentences from Gemini with schema validation, retries and a shared cache | ✅ Built |
 | "Pick the right word" screen when recognition is unsure | ✅ Built |
 | Register and login (Argon2, JWT), `GET /me` | ✅ Built |

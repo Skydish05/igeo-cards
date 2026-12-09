@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import EMBEDDING_DIM, Word, WordSource, WordStatus
-from model_service.classifier import PROMPT_TEMPLATE
-from model_service.embed_words import embed_missing_words, psycopg_url
+from model_service.embed_words import PROMPT_TEMPLATE, embed_missing_words, psycopg_url
 
 MODEL = "test/siglip"
 PROMPT_PREFIX = PROMPT_TEMPLATE.split("{}")[0]

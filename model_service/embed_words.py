@@ -20,11 +20,14 @@ from typing import Protocol
 import psycopg
 from pydantic_settings import SettingsConfigDict
 
-from model_service.classifier import PROMPT_TEMPLATE
 from model_service.main import Settings
 
-# Small batches keep the job's peak memory low; the old classifier encoded all
-# ~300 labels at once at startup, which was its biggest memory spike.
+# SigLIP was trained on captions, so a sentence scores better than a bare noun.
+# This is the template transformers' zero-shot pipeline uses for SigLIP.
+PROMPT_TEMPLATE = "This is a photo of {}."
+
+# Small batches keep the job's peak memory low; the old model service encoded
+# all ~300 labels at once at startup, which was its biggest memory spike.
 BATCH_SIZE = 32
 
 
@@ -40,7 +43,7 @@ class SiglipTextEncoder:
     """SigLIP 2's text tower alone, without loading the image weights."""
 
     def __init__(self, model_id: str) -> None:
-        # Imported here like in classifier.py, so tests and CI don't need torch.
+        # Imported here like in embedder.py, so tests and CI don't need torch.
         import torch
         from transformers import AutoTokenizer, SiglipTextModel
 

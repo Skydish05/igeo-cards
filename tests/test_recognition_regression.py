@@ -23,9 +23,8 @@ from app.config import get_settings
 from app.seed_words import sync_seed_words
 from app.services.cache import load_vocabulary
 from app.services.recognizer import rank_words
-from model_service.classifier import prepare_image
 from model_service.embed_words import SiglipTextEncoder, embed_missing_words
-from model_service.embedder import SiglipImageEmbedder
+from model_service.embedder import SiglipImageEmbedder, prepare_image
 from model_service.main import Settings
 
 pytestmark = pytest.mark.model

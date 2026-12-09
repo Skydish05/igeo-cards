@@ -6,10 +6,23 @@ with pgvector (app/services/recognizer.py), where the words' text embeddings liv
 text tower, which is never needed to serve a photo, so the server doesn't load it.
 """
 
+import io
 import math
 from typing import Protocol
 
-from PIL import Image
+from PIL import Image, ImageOps
+
+
+def prepare_image(data: bytes) -> Image.Image:
+    """Decode upload bytes into an upright RGB image.
+
+    Phone cameras store rotation in EXIF instead of rotating pixels; without
+    exif_transpose the model would see many photos sideways.
+    Raises PIL.UnidentifiedImageError / OSError for non-images.
+    """
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    return ImageOps.exif_transpose(image).convert("RGB")
 
 
 class Embedder(Protocol):

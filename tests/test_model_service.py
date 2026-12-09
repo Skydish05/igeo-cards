@@ -1,32 +1,28 @@
 import io
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from model_service.classifier import (
-    Prediction,
-    load_labels,
-    prepare_image,
-    top_k_predictions,
-)
-from model_service.main import Settings, create_app
+from model_service.embedder import prepare_image
+from model_service.main import create_app
+
+EMBEDDING = [0.6, 0.8, 0.0]
 
 
-class FakeClassifier:
-    """Stands in for SiglipClassifier so tests never download model weights."""
+class FakeEmbedder:
+    """Stands in for SiglipImageEmbedder so tests never download model weights."""
 
     model_id = "fake/model"
+    logit_scale = 112.5
+    logit_bias = -16.75
 
     def __init__(self) -> None:
-        self.calls: list[tuple[tuple[int, int], int]] = []
+        self.sizes: list[tuple[int, int]] = []
 
-    def classify(self, image: Image.Image, top_k: int = 3) -> list[Prediction]:
-        self.calls.append((image.size, top_k))
-        return [Prediction("cup", 0.9), Prediction("bottle", 0.05), Prediction("bowl", 0.01)][
-            :top_k
-        ]
+    def embed(self, image: Image.Image) -> list[float]:
+        self.sizes.append(image.size)
+        return EMBEDDING
 
 
 def image_bytes(size=(32, 16), fmt="PNG", exif=None) -> bytes:
@@ -38,42 +34,14 @@ def image_bytes(size=(32, 16), fmt="PNG", exif=None) -> bytes:
 
 @pytest.fixture
 def fake():
-    return FakeClassifier()
+    return FakeEmbedder()
 
 
 @pytest.fixture
 def client(fake):
-    # `with` runs the lifespan, which is where the classifier gets loaded.
-    with TestClient(create_app(classifier_factory=lambda: fake)) as c:
+    # `with` runs the lifespan, which is where the embedder gets loaded.
+    with TestClient(create_app(embedder_factory=lambda: fake)) as c:
         yield c
-
-
-def test_bundled_labels_file_is_valid():
-    labels = load_labels(Settings().labels_path)
-
-    assert len(labels) >= 300
-
-
-def test_load_labels_rejects_duplicates(tmp_path: Path):
-    path = tmp_path / "labels.csv"
-    path.write_text("label_en,korean,romanization,topik_level\ncup,컵,keop,1\ncup,컵,keop,1\n")
-
-    with pytest.raises(ValueError, match="duplicate"):
-        load_labels(path)
-
-
-def test_load_labels_rejects_blank_label(tmp_path: Path):
-    path = tmp_path / "labels.csv"
-    path.write_text("label_en,korean,romanization,topik_level\n ,컵,keop,1\n")
-
-    with pytest.raises(ValueError, match="blank"):
-        load_labels(path)
-
-
-def test_top_k_predictions_sorted_by_score_and_truncated():
-    result = top_k_predictions(["a", "b", "c", "d"], [0.1, 0.7, 0.3, 0.5], k=3)
-
-    assert result == [Prediction("b", 0.7), Prediction("d", 0.5), Prediction("c", 0.3)]
 
 
 def test_prepare_image_applies_exif_rotation():
@@ -90,36 +58,30 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_classify_returns_top_labels(client, fake):
-    response = client.post("/classify", files={"file": ("cup.png", image_bytes(), "image/png")})
+def test_embed_image_returns_the_embedding_and_scoring_constants(client, fake):
+    response = client.post("/embed/image", files={"file": ("cup.png", image_bytes(), "image/png")})
 
     assert response.status_code == 200
     body = response.json()
-    assert body["model_id"] == "fake/model"
-    assert [p["label_en"] for p in body["predictions"]] == ["cup", "bottle", "bowl"]
-    assert body["latency_ms"] >= 0
-    assert fake.calls == [((32, 16), 3)]
-
-
-def test_classify_passes_top_k(client, fake):
-    response = client.post(
-        "/classify?top_k=1", files={"file": ("cup.png", image_bytes(), "image/png")}
+    assert body["embedding"] == EMBEDDING
+    assert (body["model_id"], body["logit_scale"], body["logit_bias"]) == (
+        "fake/model",
+        112.5,
+        -16.75,
     )
+    assert body["latency_ms"] >= 0
+    assert fake.sizes == [(32, 16)]
 
-    assert [p["label_en"] for p in response.json()["predictions"]] == ["cup"]
-    assert fake.calls[-1][1] == 1
 
-
-def test_classify_rejects_non_image(client, fake):
-    response = client.post("/classify", files={"file": ("notes.txt", b"hello", "text/plain")})
+def test_embed_image_rejects_non_image(client, fake):
+    response = client.post("/embed/image", files={"file": ("notes.txt", b"hello", "text/plain")})
 
     assert response.status_code == 400
-    assert fake.calls == []
+    assert fake.sizes == []
 
 
-def test_classify_rejects_out_of_range_top_k(client):
-    response = client.post(
-        "/classify?top_k=0", files={"file": ("cup.png", image_bytes(), "image/png")}
-    )
+def test_classify_is_gone(client):
+    # Replaced by /embed/image in phase 1; ranking happens in the API's database.
+    response = client.post("/classify", files={"file": ("cup.png", image_bytes(), "image/png")})
 
-    assert response.status_code == 422
+    assert response.status_code == 404

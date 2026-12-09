@@ -180,7 +180,7 @@ def create_card_from_photo(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
     try:
-        recognition = recognizer.recognize(jpeg)
+        recognition = recognizer.recognize(jpeg, db)
     except RecognitionError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Object recognition failed") from exc
 

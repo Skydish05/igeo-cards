@@ -1,14 +1,13 @@
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from model_service.classifier import Classifier, SiglipClassifier, load_labels, prepare_image
+from model_service.embedder import Embedder, SiglipImageEmbedder, prepare_image
 
 
 class Settings(BaseSettings):
@@ -19,33 +18,31 @@ class Settings(BaseSettings):
     # Apache-2.0 on the Hub. openai/clip-* has no license tag and its model card
     # puts deployed use out of scope, which rules it out for a deployed app.
     model_id: str = "google/siglip2-base-patch16-224"
-    labels_path: Path = Path(__file__).parent / "labels_ko.csv"
 
 
-class LabelScore(BaseModel):
-    label_en: str
-    score: float
-
-
-class ClassifyResponse(BaseModel):
-    predictions: list[LabelScore]
+class EmbedResponse(BaseModel):
+    # L2-normalized, so the API's cosine search and SigLIP's score agree.
+    embedding: list[float]
+    # The API only compares against words embedded by this same model.
     model_id: str
+    # SigLIP's score is sigmoid(logit_scale * cos + logit_bias). Sent with every
+    # embedding so the API never hard-codes constants that belong to the model.
+    logit_scale: float
+    logit_bias: float
     # Measured here, not by the caller, so it excludes network and S3 time.
-    # The API stores it in photos.latency_ms.
     latency_ms: float
 
 
-def build_classifier() -> Classifier:
-    settings = Settings()
-    return SiglipClassifier(settings.model_id, load_labels(settings.labels_path))
+def build_embedder() -> Embedder:
+    return SiglipImageEmbedder(Settings().model_id)
 
 
-def create_app(classifier_factory: Callable[[], Classifier] = build_classifier) -> FastAPI:
+def create_app(embedder_factory: Callable[[], Embedder] = build_embedder) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Load once at startup so a slow or broken model fails the container on
         # boot instead of on a user's first request.
-        app.state.classifier = classifier_factory()
+        app.state.embedder = embedder_factory()
         yield
 
     app = FastAPI(title="Igeo Cards model service", lifespan=lifespan)
@@ -56,20 +53,23 @@ def create_app(classifier_factory: Callable[[], Classifier] = build_classifier) 
 
     # A plain `def` (not async) so FastAPI runs it in a worker thread and the
     # CPU-bound inference doesn't block the event loop.
-    @app.post("/classify")
-    def classify(
-        request: Request, file: UploadFile, top_k: int = Query(3, ge=1, le=10)
-    ) -> ClassifyResponse:
-        classifier: Classifier = request.app.state.classifier
+    # Only the embedding: matching it against words happens in Postgres
+    # (app/services/recognizer.py), so the vocabulary can grow without
+    # restarting or even touching this service.
+    @app.post("/embed/image")
+    def embed_image(request: Request, file: UploadFile) -> EmbedResponse:
+        embedder: Embedder = request.app.state.embedder
         start = time.perf_counter()
         try:
             image = prepare_image(file.file.read())
         except (UnidentifiedImageError, OSError) as exc:
             raise HTTPException(status_code=400, detail="File is not a readable image") from exc
-        predictions = classifier.classify(image, top_k=top_k)
-        return ClassifyResponse(
-            predictions=[LabelScore(label_en=p.label_en, score=p.score) for p in predictions],
-            model_id=classifier.model_id,
+        embedding = embedder.embed(image)
+        return EmbedResponse(
+            embedding=embedding,
+            model_id=embedder.model_id,
+            logit_scale=embedder.logit_scale,
+            logit_bias=embedder.logit_bias,
             latency_ms=(time.perf_counter() - start) * 1000,
         )
 

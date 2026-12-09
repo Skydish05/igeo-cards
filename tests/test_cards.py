@@ -42,7 +42,7 @@ class FakeRecognizer:
         self.error: Exception | None = None
         self.seen: list[bytes] = []
 
-    def recognize(self, jpeg: bytes) -> Recognition:
+    def recognize(self, jpeg: bytes, db: Session) -> Recognition:
         self.seen.append(jpeg)
         if self.error:
             raise self.error
@@ -348,6 +348,14 @@ def test_labels_that_collide_after_normalizing_are_rejected(tmp_path: Path):
     )
 
     with pytest.raises(ValueError, match="duplicate label"):
+        load_vocabulary(csv_file)
+
+
+def test_blank_label_is_rejected(tmp_path: Path):
+    csv_file = tmp_path / "labels.csv"
+    csv_file.write_text("label_en,korean,romanization,topik_level\n ,컵,keop,1\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="blank"):
         load_vocabulary(csv_file)
 
 
