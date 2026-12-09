@@ -1,22 +1,25 @@
-# Korean Photo Vocab App
+# Igeo Cards (Korean photo vocab app)
 
-Web app where a user photographs an everyday object and gets a Korean vocabulary card (word, romanization, one Korean example sentence, audio). Cards go into a personal deck reviewed with Leitner boxes. This is a portfolio project for Backend / AI Engineer internship applications, so it must be deployed, tested, and evaluated with real numbers.
+Web app where a user photographs an everyday object and gets a Korean vocabulary card (word, romanization, one Korean example sentence with a hidden English translation, audio, and their own photo). Cards go into a personal deck reviewed with Leitner boxes. Recognition is SigLIP 2 embeddings searched in pgvector, with a Gemini vision fallback that proposes new words for admin review. The goal is a fully featured, deployed app used by real testers, as a portfolio project for Backend / AI Engineer internship applications, so it must be deployed, tested, and evaluated with real numbers.
 
-The full plan (architecture, schema, endpoints, 14-day checklist) is in `docs/PLAN.md`. Follow it. Work on ONE checklist item at a time and tell me which item you are on.
+The full plan (architecture, schema, endpoints, phased checklist) is in `docs/PLAN.md`. Follow it. Work on ONE checklist item at a time and tell me which item you are on.
 
 ## Stack
-- Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL
+- Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL with pgvector
 - Pydantic v2 for all request, response, and LLM-output schemas
-- Frontend: Jinja2 templates + HTMX + Tailwind (DaisyUI). No React.
-- Model service (separate container): Hugging Face `transformers`, zero-shot image classification
-- Storage: S3 (boto3). Deploy: Docker Compose on EC2, images in ECR, GitHub Actions with OIDC
+- Frontend: Jinja2 templates + HTMX + Tailwind (DaisyUI), installable as a PWA. No React.
+- Model service (separate container): Hugging Face `transformers`, SigLIP 2 image embeddings; label embeddings come from the `embed_words` job
+- LLM: Google Gemini (`google-genai`) for the vision fallback and example sentences
+- Auth: Argon2 + JWT, Google sign-in (OIDC)
+- Storage: S3 (boto3). Deploy: Docker Compose on EC2, images in ECR, AWS resources in Terraform, GitHub Actions with OIDC, SSM instead of SSH
 - Tooling: Ruff (lint + format), pytest, pydantic-settings for config
 
 ## Layout
 - `app/` FastAPI service (routers/, services/, templates/, static/)
-- `model_service/` separate container with `labels_ko.csv` (vocabulary source of truth)
+- `model_service/` separate container; `labels_ko.csv` is the seed vocabulary, loaded into the `words` table
 - `eval/` evaluation photos, ground-truth labels, `run_eval.py`, saved results
-- `migrations/`, `tests/`, `infra/`, `.github/workflows/`, `docs/`
+- `infra/` compose files, Nginx config, `terraform/`
+- `migrations/`, `tests/`, `.github/workflows/`, `docs/`
 
 ## Commands
 Update these as they become real; keep them accurate.
@@ -41,7 +44,7 @@ Update these as they become real; keep them accurate.
 - Eval (not yet available): `python eval/run_eval.py`
 
 ## Rules
-1. Korean word, romanization, and TOPIK level ALWAYS come from `labels_ko.csv`. The LLM may only write the Korean example sentence, and must never change the vocabulary fields.
+1. Korean word, romanization, and TOPIK level ALWAYS come from the `words` table. Verified rows come from `labels_ko.csv` or from admin review. Only the Gemini vision fallback may propose a new word: it is saved as `unverified`, shown with a badge, and never overwrites an existing word. The sentence generator writes only `example` and `example_en` and must never change the vocabulary fields. The fast path only matches verified words.
 2. All LLM output is validated against a Pydantic schema, with at most 2 retries.
 3. Every behavior change comes with a test. Run lint and tests before saying a task is done.
 4. No secrets in the repo. Config comes from environment variables; keep `.env.example` current.
@@ -50,6 +53,7 @@ Update these as they become real; keep them accurate.
 7. Never state a metric (accuracy, latency, cost, cache hit rate) that was not produced by a script in this repo.
 8. Keep changes small. Propose a short plan first for anything touching more than 3 files, and wait for my go-ahead.
 9. Write short comments explaining WHY for non-obvious decisions. I need to explain every design choice in interviews.
+10. From phase 3 on, every Gemini call is logged to `llm_calls` (purpose, model, tokens, latency, success), so cost and latency numbers come from data.
 
 ## Git
 Small commits, one per checklist item, message format `feat: ...`, `fix: ...`, `test: ...`, `chore: ...`.

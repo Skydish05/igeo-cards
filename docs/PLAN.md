@@ -1,299 +1,291 @@
-# Korean Photo Vocab App: Build Plan
+# Igeo Cards: Build Plan
 
-Oct 27, 2026 · @Pavel
+Dec 9, 2026 · @Pavel · replaces the Oct 27 14-day plan
+
+**Igeo Cards** (이거, "this one"): point your phone at something, ask *이거 뭐예요?*, and get a Korean vocabulary card for it. The card has the word, its romanization, a beginner example sentence with a hidden English translation, audio, and your own photo on the review side.
 
 ## Goals and scope
 
-The goal is a deployed, tested photo-to-Korean-vocabulary web app with a measured AI pipeline, finished in 14 days, so it can anchor a Backend / AI Engineer CV.
+**Goal:** finish the app with its full feature set, deploy it on AWS, and let a group of real testers (classmates, international students) use it. The project anchors a Backend / AI Engineer CV, so every technology in it needs a reason that holds up in an interview. Making money from it is a possible later step and out of scope for now.
 
 **In scope**
 
-- Photo upload from a phone, object recognition, and a generated Korean card (word, romanization, 1 Korean example sentence)
-- Login, personal decks, and simple Leitner-box review
-- Caching of generated cards, a "this is wrong" feedback button, and per-user rate limits
-- FastAPI + PostgreSQL + S3, Docker Compose, GitHub Actions to AWS (EC2 + ECR)
-- A Hugging Face model for recognition, with a hosted vision-language model as fallback
-- An evaluation script run on about 50 of your own photos (accuracy, latency, cost per card)
+- Photo to card, with a fast path (SigLIP 2 + pgvector) and a Gemini vision fallback for objects the fast path doesn't know
+- A vocabulary that grows from real use: new words proposed by Gemini, reviewed by an admin, then learned by the fast path
+- Email/password and Google sign-in, personal decks, Leitner review, "this is wrong" feedback
+- Per-user daily limits and a global daily Gemini cap
+- Admin pages: word review queue and a usage dashboard
+- Installable PWA, privacy notice, account deletion
+- FastAPI + PostgreSQL/pgvector + S3, Docker Compose on EC2, Terraform, GitHub Actions with OIDC
+- An offline evaluation on about 50 of your own photos, plus metrics from real use
 
 **Out of scope for now**
 
-- Redis and a job queue (add later only if time remains)
-- Native mobile app, React frontend, Grafana/Prometheus
-- Full spaced-repetition algorithm (SM-2)
-- Custom-trained models
+- Redis, Celery or any job queue; Kubernetes/ECS; RDS; React; LangChain
+- A native mobile app; a full SM-2 spaced-repetition algorithm; custom-trained models
+- Payments, subscriptions, marketing
+- Load testing (add later only if there's time)
 
 **Assumptions**
 
-- About 3-4 hours per day
-- A mobile-first web app using Jinja2 templates, HTMX, and Tailwind with DaisyUI
-- A 4 GB RAM EC2 instance is enough to run the Hugging Face model on CPU (confirm by measuring memory use on day 2)
+- About 3-4 hours per day; no fixed calendar dates this time, phases are done in order
+- One EC2 instance is enough for the testers; its size is decided by measurement in phase 1
+
+## What's already built
+
+These stay. The phases below change some of them.
+
+- Register/login with Argon2 and JWT, `GET /me`
+- `POST /cards/from-photo`: type and size checks, resizing, S3 upload, the `words` cache, SigLIP 2 zero-shot recognition through the model service, and Gemini example sentences validated with Pydantic and retried
+- Low-score picker: `POST /photos/{id}/label` when the recognition score is below `RECOGNITION_MIN_SCORE`
+- Deck (`GET /cards` with paging and a box filter), `DELETE /cards/{id}`
+- Leitner review (`/review/next`, `/review/{card_id}`)
+- "This is wrong" feedback (`POST /feedback`)
+- Browser text-to-speech for the word and sentence
+- Upload page with Jinja2 + HTMX + DaisyUI
+- Dockerfiles for both services and a local `infra/docker-compose.yml`
+- Model benchmarks at 2 and 4 vCPU in `eval/results/` (peak RSS 2102 MB; the text tower is most of the weights)
+- Tests for all of the above
 
 ## Architecture
 
-The API is the only service the browser talks to. It stores the photo in S3, asks the model service for labels, checks the word cache in PostgreSQL, and calls the hosted model only on low confidence or a cache miss.
+The API is still the only service the browser talks to. The change from the old plan: the model service no longer classifies. It only turns a photo into an embedding, and the vocabulary (with its embeddings) lives in Postgres, so adding a word never means redeploying the model.
 
-&#91;embedded content: architecture · 4 containers, 2 external services\]
-
-## Repo structure
-
-One repository, two deployable services (the web/API app and a separate model service), so the model can be resized or replaced without touching the API.
-
-```text
-korean-vocab/
-├── app/                      # FastAPI web + API service
-│   ├── main.py               # app factory, router includes
-│   ├── config.py             # settings from env (pydantic-settings)
-│   ├── db.py                 # SQLAlchemy engine/session
-│   ├── models.py             # ORM tables
-│   ├── schemas.py            # Pydantic request/response models
-│   ├── security.py           # password hashing, JWT
-│   ├── deps.py               # current_user, rate limit dependencies
-│   ├── routers/
-│   │   ├── auth.py           # register, login
-│   │   ├── cards.py          # upload photo, create/list/delete cards
-│   │   ├── review.py         # next due card, submit answer
-│   │   └── feedback.py       # "this is wrong" reports
-│   ├── services/
-│   │   ├── storage.py        # S3 upload/delete, presigned URLs
-│   │   ├── recognizer.py     # calls model service, fallback logic
-│   │   ├── card_generator.py # LLM call, schema validation, retries
-│   │   ├── cache.py          # lookup/store by normalized label
-│   │   └── leitner.py        # box promotion/demotion, due dates
-│   ├── templates/            # Jinja2 + HTMX partials
-│   └── static/               # Tailwind build output, icons
-├── model_service/            # separate container
-│   ├── main.py               # POST /classify -> labels + scores
-│   ├── labels_ko.csv         # English label, Korean word, romanization, TOPIK level
-│   └── Dockerfile
-├── eval/
-│   ├── photos/               # your ~50 labeled photos (not committed if private)
-│   ├── labels.csv            # ground truth
-│   ├── run_eval.py           # accuracy, latency, cost per card
-│   └── results/              # saved reports (committed)
-├── migrations/               # Alembic
-├── tests/
-├── infra/
-│   ├── docker-compose.yml
-│   ├── docker-compose.prod.yml
-│   └── nginx.conf            # reverse proxy + HTTPS
-├── .github/workflows/
-│   ├── ci.yml                # lint + tests on every push
-│   └── deploy.yml            # build, push to ECR, deploy to EC2
-├── Dockerfile
-├── pyproject.toml
-└── README.md
+```mermaid
+flowchart LR
+  phone["Phone browser (PWA, HTMX)"] -->|HTTPS| nginx["Nginx + Let's Encrypt"]
+  nginx --> api["API (FastAPI)"]
+  api -->|"originals, thumbnails"| s3[("S3")]
+  api -->|"POST /embed/image"| ms["Model service (SigLIP 2 image tower)"]
+  api -->|"nearest words"| db[("Postgres + pgvector")]
+  api -->|"name the object; write the sentence"| gemini["Gemini API"]
+  api -->|"sign-in"| google["Google OIDC"]
+  job["embed_words job (SigLIP 2 text tower)"] -->|"word embeddings"| db
 ```
 
-## Data model
+**Why it's built this way (interview answers)**
 
-Five tables cover the whole product. The key design choice is splitting shared, cacheable content (`words`) from per-user state (`user_cards`), so one generated card serves every user.
+- **Separate model service:** the ML dependencies and memory live in one container that can be resized or replaced without touching the API.
+- **Embeddings in pgvector, not inside the model service:** the vocabulary becomes data instead of a file baked into an image. A new word is one row plus one vector. Postgres is already there, so this adds no new service.
+- **The text tower only runs in a job:** label embeddings change only when words change, so loading the text half of SigLIP for every request wastes memory. The serving process loads only the image tower.
+- **Gemini only as a fallback:** the fast path costs nothing per photo. Gemini is paid per call, so it only runs when the fast path isn't confident.
+- **A growing vocabulary:** words Gemini proposes are reviewed, embedded, and then recognized by the fast path, so the share of photos that need Gemini should fall over time. That trend is measured (see "Metrics").
 
-| Table | Columns | Notes |
+## Recognition pipeline
+
+**`POST /cards/from-photo`, step by step**
+
+1. Check the file type (JPEG/PNG/WebP) and size (5 MB cap), resize to 1024 px on the long side, and check the user's daily limit (429 when it's used up).
+2. Store the original and a small thumbnail in S3.
+3. The model service returns the normalized image embedding plus SigLIP's logit scale and bias.
+4. pgvector returns the 10 nearest **verified** words. The API turns cosine similarity into the same sigmoid score `/classify` gives today (`sigmoid(scale * cos + bias)`), so the threshold keeps its meaning.
+5. **Fast path:** if the top score is at or above `RECOGNITION_MIN_SCORE`, use that word. No LLM call for recognition.
+6. **Fallback:** otherwise, send the photo and the 10 candidates to Gemini with a structured-output schema. Gemini answers one of three ways:
+   - **one of the candidates:** use it;
+   - **a new object:** normalize its English name and look it up in `words` (including unverified words, so two users photographing the same new thing share one row). If it isn't there, insert it as `unverified` with Gemini's Korean word and romanization;
+   - **can't tell:** show the existing "Is it one of these?" picker.
+
+   The answer is validated with Pydantic (a candidate answer must be in the candidate list, `korean` must be Hangul, `romanization` must be Latin letters), with at most 2 retries.
+7. If the word has no sentence yet, generate `example` and `example_en` in one call, validated and retried the same way, and cache them on the word.
+8. Create the `user_cards` row (one per user per word) and return the card. Unverified words show an "unverified" badge.
+
+Every Gemini call is written to `llm_calls` (model, tokens, latency, success), so cost and latency come from data, not estimates.
+
+**When the global daily Gemini cap is reached:** step 6 goes straight to the picker, and step 7 saves the card without a sentence; the sentence is generated the next time the card is viewed after the cap resets.
+
+**Growing the vocabulary**
+
+1. `labels_ko.csv` stays as the seed: the first migration's data load marks those rows `verified`, `source = seed`.
+2. The admin review queue lists unverified words with their photos. The actions:
+   - **approve**, optionally after editing the Korean word, romanization or TOPIK level (editing the word clears the sentence so it's regenerated);
+   - **merge** into an existing word (moves users' cards; this fixes synonyms like "mug" vs "cup");
+   - **reject** (for junk such as "blurry photo"; removes its cards).
+3. `python -m model_service.embed_words` embeds every verified word whose embedding is missing or was made by a different model (`embedding_model` column), then exits. Deploys run it after migrations, and the admin runs it after a review session.
+
+**Card generation**
+
+- One Gemini call writes `example` (Korean only, beginner level, uses the word) and `example_en` (its English translation). The existing "Korean only" validator stays on `example`; `example_en` must contain no Hangul.
+- The sentence generator never changes the word, romanization or TOPIK level.
+- The translation is hidden on the card until tapped.
+
+**Pronunciation:** browser speech synthesis (`ko-KR`), as built.
+
+## Data model changes
+
+The five existing tables stay. One table is added.
+
+| Table | Change | Why |
 | --- | --- | --- |
-| users | id, email (unique), password\_hash, created\_at, daily\_quota | Quota drives the rate limit |
-| words | id, label\_en (unique, normalized), korean, romanization, topik\_level, example (text), audio\_url, source (hf / vlm), created\_at | The cache: one row per object label |
-| photos | id, user\_id, s3\_key, word\_id (nullable), confidence, model\_used, latency\_ms, created\_at | Records every upload and which model path handled it |
-| user\_cards | id, user\_id, word\_id, photo\_id, box (1-5), next\_review\_at, times\_correct, times\_wrong, created\_at | Unique on (user\_id, word\_id); Leitner state |
-| feedback | id, user\_id, photo\_id, word\_id, reason (wrong\_object / wrong\_korean / other), note, created\_at | Your corrections dataset for evaluation |
+| words | + `embedding vector(768)` (SigLIP 2 base's size; confirm from the model config), + `embedding_model` | Fast-path recognition in pgvector; re-embed after a model change |
+| words | + `status` (verified / unverified / rejected); `source` values become `seed` / `vlm` | New words from Gemini are kept apart until reviewed |
+| words | + `example_en`; `topik_level` becomes nullable | Translation; Gemini-proposed words get a level at review |
+| users | `password_hash` nullable, + `google_sub` (unique), + `is_admin` | Google sign-in; admin pages |
+| photos | + `thumb_key`, + `route` (fast / vlm / user) | Thumbnail on the review card; fallback rate becomes a simple query |
+| llm_calls (new) | id, user_id, purpose (vision / sentence), model, input_tokens, output_tokens, latency_ms, ok, created_at | Cost per card, latency, the global daily cap |
 
-**Indexes to add:** `words(label_en)`, `user_cards(user_id, next_review_at)`, `photos(user_id, created_at)`.
+The Postgres image becomes `pgvector/pgvector:pg17` (same major version, plus the extension). With a vocabulary of a few thousand words an exact scan is fast enough; add an HNSW index only when `EXPLAIN ANALYZE` shows the need.
 
-**Leitner rule:** a correct answer moves the card up one box and sets `next_review_at` to now plus the box interval (for example 1, 2, 4, 8, 16 days); a wrong answer returns it to box 1 for tomorrow.
+## API and pages
 
-## API endpoints
+Only changes are listed; the existing routes stay.
 
-The JSON API is the contract; the Jinja/HTMX pages call the same routes and swap in HTML fragments. FastAPI's auto-generated `/docs` page doubles as live documentation for recruiters.
-
-| Method | Route | Auth | Purpose |
+| Method | Route | Auth | Change |
 | --- | --- | --- | --- |
-| POST | /auth/register | no | Create account (email, password) |
-| POST | /auth/login | no | Return JWT access token |
-| POST | /cards/from-photo | yes | Upload image; returns the generated card and saves it to the deck |
-| GET | /cards | yes | List the user's cards (paged, filter by box) |
-| GET | /cards/{id} | yes | One card with photo URL |
-| DELETE | /cards/{id} | yes | Remove a card from the deck |
-| GET | /review/next | yes | Next due card, or none |
-| POST | /review/{card\_id} | yes | Submit `correct: true/false`; updates box and next review |
-| POST | /feedback | yes | Report a wrong recognition or wrong Korean |
-| GET | /me | yes | Profile and remaining daily quota |
-| GET | /health | no | Liveness check for the load balancer and CI |
+| POST | /cards/from-photo | yes | pgvector fast path + Gemini fallback; 429 on the daily limit |
+| POST | /photos/{id}/label | yes | Stays: used from "This is wrong" and when Gemini can't tell |
+| GET | /auth/google/login, /auth/google/callback | no | New: Google sign-in (OIDC via Authlib) |
+| POST | /auth/logout | yes | New: clears the session cookie |
+| DELETE | /me | yes | New: deletes the account, its rows and its S3 objects |
+| GET | /admin/words | admin | New: review queue, filtered by status |
+| POST | /admin/words/{id}/approve, /merge, /reject | admin | New: review actions |
+| GET | /admin/stats | admin | New: usage dashboard |
+| POST | /embed/image (model service) | internal | Replaces `/classify` |
 
-**Upload handling for `/cards/from-photo`**
+**Session decision:** the web UI moves from a JWT in `localStorage` to the same JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Page scripts can't read it, which protects it from XSS, and the Google callback (a redirect) can set it. The JSON API still accepts `Authorization: Bearer` for `/docs` and tests.
 
-1. Check file type (JPEG/PNG/WebP) and size (cap at 5 MB); resize to a max of 1024 px on the long side.
-2. Check the daily quota; return 429 when exceeded.
-3. Store the image in S3, then call the model service for labels.
-4. Normalize the top label, then look it up in `words`. A hit skips the LLM call.
-5. On a miss, generate the card, validate it against a Pydantic schema, retry up to 2 times, and store it.
-6. Create the `user_cards` row and return the card.
+**Pages:** the review card front shows the user's thumbnail ("what is this?"), with the word on the back. The app gets a web manifest and a service worker that caches only static files, never API responses, so it can be installed on a phone's home screen.
 
-**Error codes to implement:** 400 bad file, 401 unauthenticated, 413 file too large, 422 validation, 429 quota, 502 model or LLM failure (with a clear message).
+## Infrastructure and deployment
 
-## AI pipeline and evaluation
+**By hand, once:** enable MFA on the root user, create an admin user (IAM Identity Center), create the S3 bucket for Terraform state, and buy a domain. Region: Seoul (`ap-northeast-2`).
 
-The pipeline's job is to be grounded: the open model picks from a fixed vocabulary list, so the Korean word always comes from a curated source and not from free generation. The LLM only writes the extra: one Korean example sentence.
+**Terraform (`infra/terraform/`)**, with state in S3 (`use_lockfile = true`):
 
-**Recognition (model\_service)**
+- S3 bucket for photos: private, with lifecycle rules that delete originals under `photos/` after 30 days and backups under `backups/` after 14 days; thumbnails under `thumbs/` live as long as the card
+- ECR repositories for the API and model-service images
+- EC2 instance with an Elastic IP and an instance role (S3 access, ECR pull, SSM)
+- Security group: 80 and 443 only. No port 22: access goes through SSM Session Manager.
+- GitHub OIDC provider and a deploy role limited to pushing to ECR and sending SSM commands to this instance
+- AWS Budgets alert at a low monthly amount
 
-- Load a CLIP-family model through Hugging Face `transformers` for zero-shot classification. Look up the exact model ID and its license on the Hub before you commit to one.
-- Candidate labels come from `labels_ko.csv`: about 300-500 everyday object nouns, each with its Korean word, romanization, and TOPIK level. Build it by hand or from a word list with a permissive license, and spot-check the Korean yourself.
-- Return the top 3 labels with scores. If the top score is below a threshold (tune it on your eval set), the API falls back to a hosted vision-language model that names the object freely; that result is flagged `source = vlm` and can be added to the vocabulary after review.
+**Secrets** (Gemini key, JWT secret, Google client secret, DB password) live in SSM Parameter Store, created by hand, never in Terraform state or the repo. The deploy step writes them to an env file on the instance readable only by its owner.
 
-**Card generation (card\_generator)**
-
-- Ask the LLM for strict JSON: 1 example sentence in Korean only (beginner level, using the word, no English translation). Validate with Pydantic; on failure, retry with the error message appended, up to 2 times.
-- Never let the LLM change the Korean word or romanization taken from the vocabulary file.
-- Cache by normalized `label_en` in the `words` table.
-
-**Pronunciation**
-
-- Version 1: the browser's built-in speech synthesis (`ko-KR` voice), which costs nothing and needs no storage.
-- Optional later: a Hugging Face Korean TTS model, after checking its license allows your use.
-
-**Evaluation script (`eval/run_eval.py`)**
-
-1. Take about 50 photos of everyday objects in your room, kitchen, and campus, with a ground-truth label for each in `labels.csv`. Include a few hard cases (bad lighting, cluttered backgrounds, objects not in the vocabulary).
-2. Run each photo through three configurations: Hugging Face only, hosted VLM only, and the hybrid (HF first, VLM fallback).
-3. Record top-1 and top-3 accuracy, median and 95th-percentile latency, and cost per card (from the API's reported token usage and its current price list).
-4. Save the results as a table in `eval/results/` and paste the summary into the README.
-5. Re-run after changing the threshold or the vocabulary, and note which change helped.
-
-The finding you want to report is a trade-off with numbers, such as "the hybrid kept accuracy within a few points of VLM-only while cutting cost per card by X%".
-
-## Docker, CI/CD and AWS
-
-Deploy a bare-bones version by day 5, then keep redeploying. Most deployment pain (HTTPS, env vars, permissions, memory) shows up on the first deploy, so find it early.
-
-**AWS account setup (do this first)**
-
-1. Create the account, enable MFA on the root user, then stop using root: create an admin IAM user or an IAM Identity Center user.
-2. Set a billing budget with an email alert at a low threshold before creating any resources. Check AWS's current free-tier terms, because they differ for newer accounts.
-3. Pick one region and stay in it (Seoul, `ap-northeast-2`, is the natural choice for Korean users).
-
-**Resources**
-
-- **S3 bucket** for photos: private, with a lifecycle rule that deletes photos after a set number of days.
-- **ECR repositories** for the API image and the model-service image.
-- **EC2 instance** (about 4 GB RAM; confirm after measuring the model) running Docker Compose with the API, model service, Postgres, and Nginx. Attach an IAM role to the instance for S3 access instead of storing keys on it.
-- **Security group** allowing 80 and 443 from anywhere, and 22 from your IP only.
-- **Domain and HTTPS:** a cheap domain plus Let's Encrypt (Certbot) through Nginx. A camera upload from a phone browser requires HTTPS on a real domain.
-- **Later, if you want RDS on the CV:** move Postgres to RDS. It costs more than a container, so treat it as an upgrade.
-
-**Docker**
-
-- Use multi-stage builds and run as a non-root user.
-- Keep the Hugging Face model cache in a volume so containers don't re-download weights on each restart.
-- `docker-compose.yml` for local development (with a local Postgres), `docker-compose.prod.yml` for the server.
-- Provide a `.env.example` and never commit real secrets.
+**Docker:** `infra/docker-compose.prod.yml` runs Nginx, the API, the model service and Postgres from ECR images. Multi-stage builds, non-root users, and the Hugging Face cache in a volume, as already built.
 
 **GitHub Actions**
 
-- `ci.yml` on every push and pull request: install dependencies, run Ruff and the tests against a Postgres service container, and build the images.
-- `deploy.yml` on pushes to `main`: authenticate to AWS with GitHub's OIDC provider and an IAM role (no long-lived access keys), build and push images to ECR, then SSH or use AWS Systems Manager to run `docker compose pull && up -d` on the instance.
-- Run a smoke test against `/health` after each deploy and fail the workflow if it doesn't respond.
+- `ci.yml` on every push and pull request: Ruff, pytest against a `pgvector/pgvector:pg17` service container, both image builds, `terraform fmt -check` and `terraform validate`
+- `deploy.yml` on pushes to `main`: assume the deploy role through OIDC, push images tagged with the commit SHA to ECR, then send an SSM command to the instance that pulls, runs `alembic upgrade head`, runs `embed_words`, and restarts the stack. Finish with a smoke test of `https://<domain>/health` and fail the workflow if it doesn't answer.
 
-**Operations basics**
+**Operations**
 
-- JSON-structured logs with a request ID; Sentry for exceptions.
-- Nightly Postgres dump to S3 with a simple cron job.
-- A short load test (Locust or k6) against the card endpoint with the LLM mocked, so you can report requests per second and p95 latency.
+- JSON logs with a request ID; Sentry for exceptions in both services
+- Nightly `pg_dump` to `s3://.../backups/` from a host cron job, and one restore into a scratch database to prove the backup works
+- Instance size: the smallest one where `docker stats` shows headroom with the full stack running **and** the `embed_words` job running
 
 **Privacy**
 
-Delete photos after processing or after a short retention period, say so on the upload page, and don't keep face-containing images longer than needed. Because this serves users in Korea, read the basics of the Personal Information Protection Act before inviting outside users.
+- The upload page says what is kept: originals for 30 days (for "this is wrong" reports and evaluation), thumbnails until the card is deleted, everything when the account is deleted.
+- Photos are sent to Google (Gemini) when the fast path isn't sure. Check the current Gemini API terms: free-tier prompts may be used to improve Google's products, so use a billing-enabled key before testers' photos go to Gemini, and say so in the notice.
+- Read the basics of Korea's Personal Information Protection Act (PIPA) before inviting outside users.
 
-## 14-day checklist
+## Evaluation and metrics
 
-Start on Tue Oct 27 (day 1) and finish on Mon Nov 9 (day 14). The rule: a deployed thin version by day 5, then deepen.
+**Offline evaluation (`eval/run_eval.py`)**
 
-**Days 1-2: foundation and AI core**
+1. About 50 photos of everyday objects, with no people or personal information, labeled in `eval/labels.csv` (`filename, label_en, in_vocab`). Include hard cases: bad lighting, clutter, and objects that aren't in the vocabulary.
+2. Run three configurations: fast path only, Gemini only, and the hybrid.
+3. Record top-1 and top-3 accuracy (top-1 for Gemini), median and p95 latency, cost per card (from `llm_calls` token counts and the current price list, with its date), and the fallback rate.
+4. Sweep `RECOGNITION_MIN_SCORE` and pick the value with the best accuracy/cost trade-off; save every run to `eval/results/`.
+5. Korean quality: a native speaker reviews a sample of generated sentences and Gemini-proposed words. Optional: an LLM judge scores the same sample, and you report how often it agrees with the human.
 
-- [ ] Create the GitHub repo, `pyproject.toml`, Ruff, pytest, and the folder layout above
-- [ ] Write `labels_ko.csv` with 300+ everyday objects (Korean word, romanization, TOPIK level) and spot-check it
-- [ ] Build `model_service` with a Hugging Face zero-shot model; run it on 10 test photos
-- [ ] Measure the model's memory use and latency on CPU (this decides the EC2 size)
-- [ ] Script the full pipeline: photo in, validated JSON card out
+**Before/after for the model service:** run `model_service.bench` before and after the phase 1 change and keep both reports. A regression test must show that the pgvector path gives the same top-3 as the old `/classify` on the 10 bench photos.
 
-**Days 3-4: backend**
+**Real-use metrics:** one module of SQL queries feeds both `/admin/stats` and a report script that saves markdown to `eval/results/`:
 
-- [ ] Postgres + SQLAlchemy models + Alembic migration for the 5 tables
-- [ ] Register/login with password hashing and JWT
-- [ ] `/cards/from-photo` with validation, resizing, S3 upload, and the `words` cache
-- [ ] Tests for auth, cache hit vs miss, and the card schema
-- [ ] Dockerfiles and `docker-compose.yml` working locally
+- users, weekly active users, photos per day
+- fallback rate per week (the "growing vocabulary" trend)
+- cache hit rate (cards served from an existing sentence vs newly generated)
+- Gemini cost per day and per card
+- "this is wrong" reports per 100 cards
+- reviews per active user
 
-**Day 5: first deploy**
+## Checklist
 
-- [ ] Minimal upload page (Jinja2 + HTMX + Tailwind/DaisyUI) that shows the card
-- [ ] AWS account hardening, budget alert, S3 bucket, ECR, EC2 with IAM role
-- [ ] Deploy by hand once, with Nginx and HTTPS on your domain
-- [ ] Test the camera upload from your phone
+One item at a time, one commit per item. Each phase ends with lint and tests passing.
 
-**Days 6-8: product features**
+**Phase 0: rename to Igeo Cards**
 
-- [ ] Deck page and card detail page
-- [ ] Leitner review flow (`/review/next`, `/review/{id}`) with tests for the box logic
-- [ ] "This is wrong" feedback button and the `feedback` table
-- [ ] Per-user daily quota and 429 handling
-- [ ] Browser text-to-speech for the Korean word
-- [ ] Mobile layout polish; add an empty state and error messages
+- [ ] Rename in code and config: `pyproject.toml` (`igeo-cards`), `.env.example` and `app/config.py` (DB `igeo`, test DB `igeo_test`), compose project name, test bucket names, FastAPI titles, page title/header and the `localStorage` key, Dockerfile comments, README, CLAUDE.md commands. The compose project name change starts a fresh local DB volume.
 
-**Days 9-10: evaluation**
+**Phase 1: recognition on pgvector**
 
-- [ ] Photograph and label about 50 objects in `eval/labels.csv`
-- [ ] Write `run_eval.py` and run the three configurations
-- [ ] Tune the confidence threshold for the fallback; record the results
-- [ ] Summarize the findings in a table for the README
+- [ ] Postgres image to `pgvector/pgvector:pg17`; migration for the extension and the `words` columns (`embedding`, `embedding_model`, `status`, source values, `example_en`, nullable `topik_level`)
+- [ ] Model service: `POST /embed/image` that loads only the image tower; `embed_words` job; remove `/classify`
+- [ ] API recognizer: embedding + pgvector query + sigmoid score; regression test against the old top-3
+- [ ] Re-run the benchmark; save the before/after memory and latency
 
-**Days 11-12: automation and reliability**
+**Phase 2: first deploy**
 
-- [ ] `ci.yml`: lint, tests with a Postgres service, image build
-- [ ] `deploy.yml`: OIDC to AWS, push to ECR, redeploy on EC2, `/health` smoke test
-- [ ] Structured logging and Sentry
-- [ ] Nightly Postgres backup to S3
-- [ ] Short load test and note the results
+- [ ] Per-user daily limit and the global daily Gemini cap, with 429 responses (before the URL is public)
+- [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain
+- [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert
+- [ ] `docker-compose.prod.yml`, Nginx, HTTPS, secrets from SSM Parameter Store; first deploy by hand
+- [ ] `ci.yml`
+- [ ] `deploy.yml` with the `/health` smoke test
+- [ ] Test the camera upload from your phone over HTTPS
 
-**Days 13-14: ship and share**
+**Phase 3: Gemini fallback and a growing vocabulary**
 
-- [ ] README: pitch, architecture diagram, run-locally steps, eval results, trade-offs, limitations
-- [ ] 60-90 second demo video or GIF
-- [ ] Add a short privacy notice to the upload page
-- [ ] Invite 10-20 users (classmates, international students) and collect feedback
-- [ ] Pin the repo, add the live link and metrics to your CV and LinkedIn
+- [ ] `llm_calls` table, written by every Gemini call
+- [ ] Gemini vision fallback with candidates, the three answer types, and unverified words
+- [ ] `example_en` translation, hidden until tapped
+- [ ] Admin role and the review queue (approve / edit / merge / reject), then `embed_words`
+- [ ] The picker only appears from "This is wrong" and when Gemini can't tell
 
-**If you fall behind**, cut in this order: load test, nightly backup, Sentry, then the hybrid fallback (use the Hugging Face path alone and report that limitation). Don't cut the deployment, tests, or the evaluation.
+**Phase 4: ready for testers**
+
+- [ ] Google sign-in and the session cookie
+- [ ] Thumbnails and the photo on the review card; the 30-day lifecycle on originals
+- [ ] `DELETE /me` (account deletion)
+- [ ] PWA: manifest, icons, service worker for static files
+- [ ] Mobile polish, empty states, error messages, privacy notice
+- [ ] Structured logs, Sentry, nightly backup with one restore test
+
+**Phase 5: measure**
+
+- [ ] About 50 eval photos and `eval/labels.csv`
+- [ ] `run_eval.py` with the three configurations and the threshold sweep
+- [ ] Native-speaker check of sentences and proposed words (optional: LLM judge and agreement rate)
+- [ ] `/admin/stats` and the usage report script
+- [ ] Stretch: export the image tower to ONNX Runtime (optionally int8) and compare memory, latency and accuracy
+
+**Phase 6: ship**
+
+- [ ] README: pitch, live link, demo GIF, architecture diagram, eval table, design decisions, limitations
+- [ ] Invite 10-20 testers and collect feedback
+- [ ] After a few weeks, run the usage report and put the real numbers on your CV and LinkedIn
+
+**If you fall behind, cut in this order:** ONNX stretch, LLM judge, PWA, `/admin/stats` page (keep the report script), Sentry. Don't cut the deployment, the tests, the limits, the Gemini fallback or the evaluation.
 
 ## README, CV bullets and risks
 
-The README is what recruiters actually read, so write it as you build, not at the end.
-
 **README outline**
 
-1. One-sentence pitch and a live link, with a screenshot or demo GIF at the top
-2. Architecture diagram and a short explanation of why the model service is separate
+1. One-sentence pitch, live link, demo GIF
+2. Architecture diagram and the "why it's built this way" answers above
 3. Tech stack
-4. Evaluation results table and the main trade-off you found
-5. How to run locally (one `docker compose up` command)
-6. Design decisions: why caching, why grounding the vocabulary, why FastAPI + HTMX
-7. Limitations and what you would build next
+4. Evaluation table and the main trade-off
+5. Real-use numbers and the fallback-rate trend
+6. Run locally with one `docker compose up`
+7. Limitations and what you'd build next
 
-**CV bullets (fill in with your real numbers)**
+**CV bullets (fill in with measured numbers only)**
 
-- Built and deployed a photo-to-Korean-vocabulary web app (FastAPI, PostgreSQL, Docker, AWS EC2/S3/ECR) used by N international students
-- Designed a hybrid recognition pipeline using a Hugging Face zero-shot model with a vision-language-model fallback; evaluated on a 50-image labeled set, reaching X% top-3 accuracy at Y% lower cost per card than VLM-only
-- Added a PostgreSQL-backed card cache that cut LLM calls by Z%, plus per-user rate limiting
-- Set up CI/CD with GitHub Actions (tests, image builds, OIDC-authenticated deploys to AWS) and a post-deploy health check
-- Implemented JWT auth, Leitner spaced-repetition review, structured logging, and automated tests
-
-Only include a number once you have measured it. Interviewers will ask how you got it.
+- Built and deployed Igeo Cards, a photo-to-Korean-vocabulary web app (FastAPI, PostgreSQL/pgvector, Docker, AWS EC2/S3/ECR via Terraform) used by N testers
+- Designed a hybrid recognition pipeline: SigLIP 2 embeddings searched in pgvector, with a Gemini vision fallback; on a 50-image labeled set it reached X% top-3 accuracy at Y% lower cost per card than Gemini-only
+- Built a reviewed vocabulary that grows from real use; the share of photos needing the paid fallback fell from A% to B% over N weeks
+- Cut model-service memory from 2.1 GB to Z GB by moving label embeddings into Postgres and loading only the image tower
+- Set up CI/CD with GitHub Actions (tests against Postgres, image builds, OIDC deploys to AWS via SSM, post-deploy health check); Google sign-in, rate limits, structured logging, automated tests
 
 **Risks and fallbacks**
 
 | Risk | What to do |
 | --- | --- |
-| Model too slow or too large for the instance | Use a smaller model, a larger instance for the demo period, or a VLM-only path |
-| Wrong or unnatural Korean | Keep the vocabulary file as the source of truth; ask a Korean friend to review the file |
-| AWS cost surprise | Budget alert on day 5, stop the instance when idle, delete test resources |
-| Scope creep | Follow the cut order in the checklist; finish and deploy before adding features |
-| Privacy concerns with user photos | Short retention, a visible notice, no photos in the public repo |
-| Internship applications stall | Apply with the day-5 deployed version while you polish; don't wait for day 14 |
+| Gemini bill from abuse or a bug | Per-user limit, global daily cap, AWS and Google billing alerts |
+| Wrong Korean from Gemini | Unverified badge, admin review, native-speaker check |
+| Model service too big for the instance | Measure in phase 1; ONNX stretch; a bigger instance for the test period |
+| Google sign-in blocked for testers | In the consent screen's "Testing" mode only listed test users can sign in; check Google's current rules and publish it with basic scopes only (openid, email, profile). Email/password keeps working. |
+| AWS cost surprise | Budget alert, one small instance, Terraform makes teardown one command |
+| Privacy concerns with photos | Retention rules, a visible notice, account deletion, billing-enabled Gemini key, no photos in the repo |
+| Scope creep | Follow the cut order; finish a phase before starting the next |
