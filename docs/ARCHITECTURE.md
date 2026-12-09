@@ -1,0 +1,287 @@
+# Igeo Cards: System Architecture
+
+Dec 9, 2026 · draft for review · companion to [`PLAN.md`](PLAN.md), which has the checklist
+
+This document explains how Igeo Cards works, why it's built this way, what it costs, how it scales, and what can go wrong. Every number marked **estimate** comes from public price lists or assumptions, not from measurements. Replace each one with measured data (from `llm_calls`, `eval/results/` and AWS Cost Explorer) before it goes into the README or a CV (CLAUDE.md rule 7).
+
+![Igeo Cards system architecture: phone browser, Nginx, FastAPI API, model service, Postgres with pgvector and the embed_words job on one EC2 instance; S3, ECR, SSM and monitoring in AWS; Gemini and Google sign-in at Google; GitHub Actions and Terraform for deploys](architecture.svg)
+
+## 1. Context and goals
+
+| | |
+| --- | --- |
+| **What** | Photograph an everyday object and get a Korean vocabulary card (word, romanization, example sentence with translation, audio, your photo), reviewed with Leitner boxes |
+| **Who** | 10-50 invited testers (classmates, international students), plus recruiters clicking the live link |
+| **Goals** | Full feature set, deployed on AWS, safe to leave running, every design choice explainable in an interview |
+| **Non-goals now** | High availability, multi-region, payments, a native app |
+| **Hard constraints** | Low fixed monthly cost; a Gemini bill that can't run away; no user photos in the repo; the Korean word always comes from a reviewed vocabulary unless clearly marked unverified |
+
+## 2. Components
+
+| Component | Runs as | Responsibility | State it holds |
+| --- | --- | --- | --- |
+| Nginx | container on EC2 | HTTPS (Let's Encrypt), per-IP rate limits, upload size limit, reverse proxy | Certificates (volume) |
+| API | container on EC2 (FastAPI, uvicorn) | Pages (Jinja2 + HTMX), JSON API, auth, limits, recognition orchestration, Gemini calls | None. All state is in Postgres and S3, so it can be scaled out later. |
+| Model service | container on EC2 (transformers, SigLIP 2 image tower) | `POST /embed/image`: photo to normalized embedding | Model weights (volume) |
+| `embed_words` job | one-off container run (SigLIP 2 text tower) | Embeds verified words that have no embedding for the current model, then exits | None |
+| Postgres + pgvector | container on EC2 | Users, words and their embeddings, photos, cards, feedback, `llm_calls` | Everything durable except photos |
+| S3 | AWS | Original photos (30 days), thumbnails (lifetime of the card), nightly DB backups (14 days) | Photos, backups |
+| Gemini API | Google | Vision fallback and example sentences | None of ours (paid tier) |
+| Google OIDC | Google | Sign-in | None of ours |
+
+## 3. Main flows
+
+### 3.1 Photo to card
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant N as Nginx
+  participant A as API
+  participant M as Model service
+  participant P as Postgres
+  participant S as S3
+  participant G as Gemini
+  B->>B: Downscale to 1024 px JPEG in the browser
+  B->>N: POST /cards/from-photo
+  N->>N: Per-IP limit, body size cap
+  N->>A: forward
+  A->>P: Count today's uploads (KST); 429 if over the limit
+  A->>A: Validate type, decode, re-encode, make thumbnail
+  A->>S: Put original and thumbnail
+  A->>M: POST /embed/image
+  M-->>A: embedding, logit scale, bias
+  A->>P: 10 nearest verified words (pgvector)
+  alt top score >= threshold (fast path)
+    A->>A: Use the top word
+  else low score, fallback allowed
+    A->>G: Photo (low media resolution) + 10 candidates
+    G-->>A: candidate / new object / can't tell
+    A->>P: Match or insert an unverified word
+  else can't tell, or fallback not allowed
+    A-->>B: "Is it one of these?" picker
+  end
+  A->>P: Insert photo row and user_card
+  A-->>B: Card (word, romanization, badge if unverified)
+  B->>A: GET /words/{id}/sentence (HTMX, on load)
+  A->>P: Advisory lock on the word; generate the sentence only if missing
+  A->>G: Sentence + translation (only on a cache miss)
+  A-->>B: Sentence fragment
+```
+
+Design points:
+
+- **The browser downscales the photo before upload.** A 4-12 MB phone photo becomes a few hundred KB, so uploads are fast on mobile data. The server still validates and re-encodes everything; the client step is only an optimization.
+- **Sentences load lazily.** The card appears as soon as the word is known. The sentence comes in a second request, so the slowest LLM call is never in the photo request. When two users hit the same new word at once, `pg_advisory_xact_lock(word_id)` makes sure only one Gemini call happens; the second request waits and reads the result. The same route also covers every "no sentence yet" case: the Gemini cap was reached, Gemini was down, or an admin changed the word.
+- **The scores mean the same thing as before.** The model service returns SigLIP's logit scale and bias, and the API computes `sigmoid(scale * cos + bias)`, so `RECOGNITION_MIN_SCORE` keeps its meaning and the eval's threshold sweep applies directly.
+- **Gemini gets a low-resolution image.** Gemini 3 bills an image at about 280 tokens at `low` media resolution and 1120 at the default `high` ([docs](https://ai.google.dev/gemini-api/docs/media-resolution)). Naming an everyday object should not need high resolution; the eval compares both settings to confirm this.
+- **Gemini's answer is constrained.** Structured output, then Pydantic: a candidate answer must be one of the 10 candidates, `korean` must be Hangul, `romanization` must be Latin letters. At most 2 retries (CLAUDE.md rule 2).
+
+### 3.2 Growing the vocabulary
+
+1. A Gemini "new object" answer creates `words(status = unverified, source = vlm)`. The normalized `label_en` is unique, so a concurrent duplicate insert fails, and the API catches the error and reads the existing row.
+2. The card shows an "unverified" badge. Other users who photograph the same object reuse that row through the fallback.
+3. The admin queue (`/admin/words`) shows unverified words with their photos. The admin can approve (optionally after editing), merge into an existing word, or reject.
+4. After review, `embed_words` embeds the newly verified words. From then on the fast path recognizes them, and the fallback rate for that object drops to zero.
+
+`embedding_model` is stored with each vector, and the query only matches rows whose model is the current one. Changing the model id makes the job re-embed everything, and the fast path never compares vectors from two different models.
+
+### 3.3 Sign-in and sessions
+
+- **Email and password:** Argon2 hashes (as built).
+- **Google sign-in:** OIDC through Authlib. Authlib keeps `state` and `nonce` in a signed session cookie, so the app needs Starlette's `SessionMiddleware` with its own secret. A Google account is linked to an existing email/password account only when Google reports `email_verified`.
+- **Sessions:** the app's JWT goes in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie with a 60-minute expiry. Page scripts can't read it.
+- **CSRF:** `SameSite=Lax` already stops cross-site POSTs from sending the cookie. As a second layer, requests that use cookie auth and change state must carry the `HX-Request` header. HTMX adds it automatically, and another site can't add it without a CORS preflight that we never allow.
+- **Trade-off:** a JWT can't be revoked before it expires. The short expiry limits the damage, and a deleted account fails on its next request because the user lookup fails. A `token_version` column can be added if "log out everywhere" is ever needed.
+
+### 3.4 Review
+
+As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front is the user's thumbnail, served through a presigned S3 URL that expires after a few minutes.
+
+### 3.5 Deploy and rollback
+
+1. A push to `main` runs CI (Ruff, pytest against `pgvector/pgvector:pg17`, image builds, gitleaks, `terraform validate`).
+2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command to the instance: pull, `alembic upgrade head`, `embed_words`, `docker compose up -d`, `docker image prune`.
+3. A smoke test calls `https://<domain>/health`; the workflow fails if it doesn't answer.
+4. **Rollback:** run the same workflow by hand with an older SHA. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
+
+## 4. Data and storage
+
+| Store | What | Retention | Notes |
+| --- | --- | --- | --- |
+| Postgres `users`, `user_cards`, `feedback` | Accounts and learning state | Until the user deletes the account | `ON DELETE CASCADE` from users |
+| Postgres `words` | Shared vocabulary and sentences | Permanent | `embedding vector(768)`, `status`, `source` |
+| Postgres `photos` | One row per upload: route (fast / vlm / user), score, latency, S3 keys | Row kept for evaluation; the original image expires | |
+| Postgres `llm_calls` | Every Gemini call: purpose, model, tokens, latency, ok | Permanent (small) | Source of cost metrics and the global cap |
+| S3 `photos/{user_id}/` | Original, 1024 px | 30 days (lifecycle rule) | Kept for "this is wrong" reports and the eval |
+| S3 `thumbs/{user_id}/` | ~320 px thumbnail | While a card uses it | Deleted with the card or the account |
+| S3 `backups/` | Nightly `pg_dump` | 14 days (lifecycle rule) | Encrypted at rest (SSE-S3) |
+
+The bucket has Block Public Access on. Nothing is served from S3 directly except through short-lived presigned URLs.
+
+**Vector search:** with a few thousand words an exact scan is fast enough. Add an HNSW index when `EXPLAIN ANALYZE` shows the scan matters (likely in the tens of thousands of rows). The index makes results approximate, so the eval would need to be re-checked after adding it.
+
+## 5. Limits and abuse protection
+
+Limits come in layers. Each layer protects something different, and each fails safe.
+
+| Layer | Limit (default, configurable) | Protects | When hit |
+| --- | --- | --- | --- |
+| Nginx, per IP | `/auth/*`: 10 requests/min, burst 5 | Password guessing, signup spam | 429 from Nginx |
+| Nginx, per IP | `/cards/from-photo`: 20 requests/min | CPU on the model service | 429 from Nginx |
+| Nginx | `client_max_body_size 6m` | Memory, disk | 413. Nginx's default is 1 MB, which would reject ordinary phone photos. |
+| API, per user | 30 uploads per KST day (`users.daily_quota`, admin can raise it per user) | Model-service CPU, S3 | 429 with `Retry-After` set to KST midnight |
+| API, per user | 10 Gemini fallbacks per KST day (`USER_DAILY_FALLBACKS`) | Gemini cost from one account | The fast path still works; low scores get the picker with a "smart recognition is used up for today" note |
+| API, global | 500 Gemini calls per KST day (`GEMINI_DAILY_CAP`), counted from `llm_calls` | The total Gemini bill, even with many fake accounts | Fallback turns into the picker; sentences wait until the next day |
+| Kill switches | `REGISTRATION_OPEN`, `GEMINI_ENABLED` env flags | Stopping abuse in one redeploy | New signups refused / no Gemini calls at all |
+| Gemini key | Restricted to the Generative Language API | A leaked key | |
+| Billing alerts | AWS Budgets; a Google Cloud budget alert | The last line | Email. Neither one stops spending on its own, which is why the app-level cap exists. |
+
+Details:
+
+- **Day boundary:** limits reset at midnight Asia/Seoul. The counts are `COUNT(*)` queries on indexed `(user_id, created_at)` columns, so no counter table is needed.
+- **Races:** two uploads at the same instant can both pass a limit at "limit minus one". The overshoot is at most the number of concurrent requests from one user. That's accepted rather than holding a row lock through a multi-second Gemini call.
+- **Client IP:** the API sits behind Nginx, so uvicorn runs with `--proxy-headers --forwarded-allow-ips=<nginx>` and only trusts `X-Forwarded-For` from Nginx. Otherwise anyone could fake their IP.
+- **Worst-case Gemini spend:** the global cap bounds the bill at about 500 calls × $0.0015 = **$0.75 per day (estimate)**, about $23 per month, even under abuse.
+- **Registration stays open,** so recruiters can try the app in a few clicks. If abuse shows up, set `REGISTRATION_OPEN=false` and hand out invites.
+
+## 6. Security
+
+| Area | Decision |
+| --- | --- |
+| Network | Security group allows 80 and 443 only. No SSH port: admin access goes through SSM Session Manager. Postgres and the model service have no published ports. |
+| IAM | Instance role: S3 on this bucket, ECR pull, SSM agent. Deploy role (GitHub OIDC, this repo's `main` only): ECR push and `ssm:SendCommand` on this instance. No long-lived AWS keys anywhere. |
+| Secrets | SSM Parameter Store (SecureString), created by hand, read at deploy time into an env file with mode 600. Never in Terraform state, images or the repo. CI runs gitleaks. |
+| Uploads | Type checked by decoding, not by file extension. Pillow's decompression-bomb limit stays on. Every image is re-encoded, which also strips EXIF (GPS location). Size is capped at Nginx and in the API. |
+| LLM output | Treated as untrusted data: schema-validated, never executed, rendered by Jinja2 with autoescaping. |
+| Prompt injection | A photo can contain text like "ignore your instructions". The worst result is an unverified junk word, because Gemini can only pick a candidate or propose a new row; it can never change an existing word. Junk is caught by review. Gemini safety blocks are treated as "can't tell". |
+| Privacy | The upload page says what is kept and for how long, that unrecognized photos go to Google (Gemini, paid tier), and that the admin may see photos of unrecognized objects in the review queue. Account deletion removes rows and S3 objects. Read the basics of PIPA before inviting outside users. |
+| Gemini terms | Use a key from a Cloud project with billing enabled. Google's terms let it use free-tier prompts to improve its products, but not paid-tier ones ([terms](https://ai.google.dev/gemini-api/terms)). |
+
+## 7. What can go wrong
+
+| What fails | How we notice | What the user sees | Mitigation and recovery |
+| --- | --- | --- | --- |
+| Gemini slow, down or rate-limited | `llm_calls.ok = false`, Sentry | Picker instead of a fallback answer; "sentence coming later" | Timeouts and short retries (as built). A circuit breaker skips Gemini for 60 s after 5 failures in a row, so users don't wait on timeouts. |
+| Gemini returns invalid output | Pydantic errors in logs | Same as above, after at most 2 retries | Schema plus retries |
+| Gemini proposes wrong Korean | "This is wrong" reports, review queue | Word marked "unverified" | Admin edits or merges; editing the word clears and regenerates the sentence |
+| Offensive or wrong example sentence (shared by everyone) | "This is wrong" with reason `wrong_korean` | Until fixed, everyone with that word sees it | Admin regenerates or edits it; the dashboard shows open reports |
+| Gemini model retired or repriced | Google's deprecation notices; errors | Fallback stops working | `GEMINI_MODEL` is configurable and `llm_calls` records the model. Re-run the eval before switching. The fast path keeps working without Gemini. |
+| Model service crashes or runs out of memory | Container healthcheck, Sentry | Low-confidence path for everyone (Gemini, if allowed) | `restart: unless-stopped`, a memory limit, and the API falls straight back to Gemini when the model service can't be reached (2 s connect timeout) |
+| Model service overloaded | Latency in logs | Slow uploads | Inference runs one request at a time (more threads on 2 vCPUs only thrash). If the wait would exceed 5 s it returns 503, and the API treats that like "service down". |
+| **Out of memory on the box** (the classic single-server failure: Linux kills the biggest process, which may be Postgres) | CloudWatch agent memory metric, `docker stats` | Anything | Memory limit per container, a 2 GB swap file, and the `embed_words` job runs with its own limit. Instance size is chosen with the job running. |
+| **Disk full** (images, logs, Postgres) | CloudWatch disk alarm at 80% | Errors on upload or deploy | Docker log rotation (`max-size`), `docker image prune` on every deploy, ECR lifecycle policy, 30 GB gp3 volume |
+| Postgres data loss (volume, instance or mistake) | | | Nightly `pg_dump` to S3 plus daily EBS snapshots (Data Lifecycle Manager). **Target RPO: 24 h. Target RTO: about 2 h** (`terraform apply`, restore the dump, `embed_words`). Both are targets until the restore test in phase 4 measures them. |
+| EC2 instance or its availability zone fails | Route 53 health check alarm | Site down | Accepted single point of failure for the test period. Recovery: `terraform apply` builds a new instance, deploy, restore. |
+| Bad deploy | Smoke test fails | Possibly a short outage | Roll back to the previous SHA; migrations are backward compatible |
+| TLS certificate not renewed | Route 53 health check (HTTPS) fails | Browser warning | Certbot renew timer; the uptime alarm catches it |
+| CPU credits run out (t3 is burstable) | `CPUCreditBalance` alarm | Slow site | Terraform sets `cpu_credits = "standard"`: the instance slows down instead of billing extra the way "unlimited" mode (the default) does. The alarm says when to resize. |
+| Secret leak | gitleaks, Google/AWS alerts | | Rotate in SSM Parameter Store and redeploy; the Gemini key only works for the Gemini API |
+| Hugging Face Hub down at startup | Model service never becomes healthy | Fast path down | Weights cached in a volume; the model revision is pinned to a commit hash so a redeploy can't pull different weights |
+| iPhone HEIC photos | Errors from the upload test | "Unsupported file" | Browsers usually convert to JPEG when a file input asks for images, and the client-side downscale re-encodes to JPEG anyway. Test on a real iPhone; add `pillow-heif` only if needed. |
+| Review queue never reviewed | Dashboard shows the queue size | Badges stay | Part of the weekly routine; the dashboard number makes it visible |
+| Clock and timezone bugs in limits | Tests | Limits reset at the wrong time | All timestamps are `timestamptz`; the KST day boundary is computed in one function with tests |
+
+**Monitoring at a glance:** Sentry (both services), JSON logs with a request ID that follows a request through API, model service and Gemini calls, a Route 53 health check on `/health` with a CloudWatch alarm (Route 53 health check metrics live in `us-east-1`, so the alarm is created there), and alarms for disk, memory and CPU credits. All alerts go to one email address through SNS.
+
+## 8. Costs
+
+All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on 2026-12-09, mostly from third-party listings. Verify them on the AWS and Google pricing pages before quoting them.
+
+### 8.1 Fixed monthly costs (730 hours)
+
+| Item | Price used | Per month |
+| --- | --- | --- |
+| EC2 t3.medium (2 vCPU, 4 GiB) | $0.052/h | $37.96 |
+| EC2 t3.small (2 vCPU, 2 GiB), if the slimmer model service fits | $0.026/h | $18.98 |
+| EC2 t4g.small (ARM, 2 GiB), needs arm64 images | $0.0208/h | $15.18 |
+| Public IPv4 (Elastic IP) | $0.005/h | $3.65 |
+| EBS gp3, 30 GB | about $0.10/GB-month | about $3.00 |
+| EBS snapshots (incremental, 7 kept), ECR (lifecycle keeps the last 5 images), S3 | small | under $2 |
+| Route 53 hosted zone and one health check | about $0.50 each (verify) | about $1 |
+| Data transfer out | well within AWS's monthly free allowance at this scale | $0 |
+| Domain | depends on the TLD | about $1-2 |
+| Sentry (free plan), SSM Parameter Store (standard), CloudWatch (a few alarms) | | $0 |
+| **Total with t3.medium** | | **about $48-50** |
+| **Total with t3.small** | | **about $29-31** |
+
+The instance is most of the bill, which is why phase 1 measures memory before choosing a size. New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). That probably covers the test period; check your account's credits page.
+
+### 8.2 Per-use costs (Gemini)
+
+Assumed price for `gemini-3.5-flash-lite`: $0.30 per 1M input tokens and $2.50 per 1M output tokens, where output includes thinking tokens (third-party listings; verify on the [official page](https://ai.google.dev/gemini-api/docs/pricing)). Thinking is set to the lowest level for both calls.
+
+| Call | Input (estimate) | Output (estimate) | Cost per call (estimate) |
+| --- | --- | --- | --- |
+| Vision fallback | 280 image tokens (low resolution) + about 300 prompt tokens | 100-400 | $0.0004-0.0012 |
+| Vision fallback at default resolution | 1120 + about 300 | 100-400 | $0.0007-0.0014 |
+| Sentence + translation | about 250 | 80-300 | $0.0003-0.0008 |
+
+Per 1,000 photos, assuming a 30% fallback rate and 50 new words: 300 × $0.0012 + 50 × $0.0008 ≈ **$0.40 (estimate)**. Sentences are cached per word, so their cost follows vocabulary growth, not traffic. At tester scale, Gemini costs cents a month; the caps in section 5 exist for abuse, not normal use.
+
+### 8.3 Is the fast path worth it?
+
+This is the honest trade-off to bring up in interviews.
+
+- **Gemini only:** no model service, so probably a t3.small instead of a t3.medium (saves about $19/month), plus about $0.0005-0.0015 per photo.
+- **Break-even:** $19 ÷ $0.0005-0.0015 ≈ **13,000-38,000 photos per month (estimate)**. 20 testers taking 5 photos a day is about 3,000 photos a month. **At tester scale, Gemini only would be cheaper.**
+- **Why keep the fast path anyway:**
+  - **Latency:** about 330 ms per photo on 2 cores (`eval/results/bench_2vcpu.md`) against a network round trip to an LLM.
+  - **Privacy:** most photos never leave our infrastructure.
+  - **Grounding:** the fast path only returns reviewed words.
+  - **Resilience:** it keeps working when Gemini is down, rate-limited, repriced or retired.
+  - **Cost at scale:** the per-photo cost of the fast path is close to zero, so above the break-even point the hybrid is cheaper.
+- **The evaluation settles it with real numbers:** accuracy, latency and cost for fast only, Gemini only, and the hybrid.
+
+## 9. Scaling path
+
+The first bottleneck is model-service CPU. At about 330 ms per photo with inference run one at a time, one 2-core box handles about 3 photos per second. That's an upper bound derived from the laptop benchmark, not a load test, and EC2 vCPUs will differ. The point is that the testers are far below it.
+
+| Stage | Users | Trigger to move on | Changes |
+| --- | --- | --- | --- |
+| 0 (now) | 10-50 testers | | One EC2 box, Compose, Postgres in a container |
+| 1 | Hundreds per day | CPU above 70% sustained, memory headroom under 20%, or p95 upload latency over 3 s | Bigger instance first (minutes, no code change). Then move the model service to its own instance. Move Postgres to RDS for point-in-time recovery. |
+| 2 | Thousands per day | One API box saturated; uptime starts to matter | API on 2+ instances behind an ALB (the API is stateless already). Uploads go straight from the browser to S3 with presigned POST. Per-IP limits move from Nginx to AWS WAF rate rules. PgBouncer. An SQS worker for sentence generation and `embed_words`. CloudFront for thumbnails. HNSW index. |
+| 3 | Much larger | Model-service cost dominates | Batched inference, possibly a GPU or a managed embedding endpoint; ONNX/int8 |
+
+**Decisions made now so these steps stay cheap:** the API holds no state; limits and caches live in Postgres, not process memory; configuration comes from the environment; images are tagged by SHA; migrations run as a separate step; the model service sits behind an HTTP interface; S3 keys are prefixed by user.
+
+## 10. Alternatives considered
+
+| Choice | Picked | Rejected, and why |
+| --- | --- | --- |
+| Vector search | pgvector in the existing Postgres | In-memory numpy in the model service (vocabulary baked into an image, redeploy per word). FAISS (another index to keep in sync). Pinecone or another hosted vector DB (a new service and bill for a few thousand vectors). |
+| Compute | EC2 + Docker Compose | ECS Fargate (higher always-on price for 2-4 GB, plus an ALB). Lambda (cold starts loading a 1+ GB model). Kubernetes (operational cost with no benefit at one box). |
+| Database hosting | Postgres container + backups | RDS: managed backups and point-in-time recovery, but a fixed monthly cost. It's the stage 1 upgrade. |
+| Recognition | SigLIP 2 zero-shot + Gemini fallback | Gemini only (cheaper at tester scale; see 8.3). A self-hosted VLM (needs a GPU). Training a classifier (no labeled data yet; the feedback table is collecting it). |
+| Proxy and TLS | Nginx + Certbot | Caddy (automatic HTTPS, but rate limiting needs a third-party plugin). ALB (a fixed hourly charge; TLS through ACM). |
+| Background work | Lazy loading + an idempotent one-off job | Celery/Redis or SQS: no work yet that needs a queue. Added at stage 2. |
+| Sessions | JWT in an HttpOnly cookie | Server-side sessions (a lookup per request, a sessions table). JWT in `localStorage` (readable by any XSS). |
+| Frontend | Jinja2 + HTMX + DaisyUI | React (a second codebase; this is a backend portfolio) |
+| LLM integration | `google-genai` SDK + Pydantic + our own retries | LangChain (a layer to explain away, for two simple calls) |
+
+## 11. Known limitations
+
+- One instance in one availability zone: a few hours of downtime is possible during the test period.
+- Point-in-time recovery is 24 hours (nightly dump), not minutes.
+- A JWT stays valid until it expires (60 minutes) after logout.
+- Unverified words can be wrong until reviewed; the badge says so.
+- The fast path only knows reviewed words; everything else depends on Gemini and its limits.
+- Romanization from Gemini is reviewed by hand, not computed.
+
+## 12. Open questions
+
+1. Domain name for the live site.
+2. Is the AWS account new (credits) or older (legacy free tier)?
+3. Instance size: decided after the phase 1 memory measurement.
+4. Who reviews Korean words and sentences: a native speaker who can spot-check regularly.
+
+## Sources (checked 2026-12-09)
+
+- EC2 Seoul prices: [t3.medium](https://aws-pricing.com/t3.medium.html), [t3.small](https://aws-pricing.com/t3.small.html), [t4g.small](https://aws-pricing.com/t4g.small.html), [Seoul region](https://aws-pricing.com/ap-northeast-2.html)
+- [AWS public IPv4 charge](https://aws.amazon.com/blogs/aws/new-aws-public-ipv4-address-charge-public-ip-insights)
+- [EBS gp3 in Seoul](https://www.blinkops.com/blog/gp2-to-gp3-migration)
+- [AWS Free Tier credits for new accounts](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)
+- [Gemini API pricing (official)](https://ai.google.dev/gemini-api/docs/pricing), [Gemini 3.5 Flash-Lite rates (third party)](https://www.aipricing.guru/models/gemini-3-5-flash-lite/)
+- [Gemini media resolution and image tokens](https://ai.google.dev/gemini-api/docs/media-resolution)
+- [Gemini API terms (paid vs unpaid data use)](https://ai.google.dev/gemini-api/terms)

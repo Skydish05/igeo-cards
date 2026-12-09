@@ -2,7 +2,7 @@
 
 Web app where a user photographs an everyday object and gets a Korean vocabulary card (word, romanization, one Korean example sentence with a hidden English translation, audio, and their own photo). Cards go into a personal deck reviewed with Leitner boxes. Recognition is SigLIP 2 embeddings searched in pgvector, with a Gemini vision fallback that proposes new words for admin review. The goal is a fully featured, deployed app used by real testers, as a portfolio project for Backend / AI Engineer internship applications, so it must be deployed, tested, and evaluated with real numbers.
 
-The full plan (architecture, schema, endpoints, phased checklist) is in `docs/PLAN.md`. Follow it. Work on ONE checklist item at a time and tell me which item you are on.
+The full plan (architecture, schema, endpoints, phased checklist) is in `docs/PLAN.md`. Follow it. Work on ONE checklist item at a time and tell me which item you are on. Design details (limits, security, failure modes, costs, scaling) are in `docs/ARCHITECTURE.md`; keep it in sync when a design decision changes.
 
 ## Stack
 - Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL with pgvector

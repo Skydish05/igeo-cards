@@ -2,6 +2,8 @@
 
 Dec 9, 2026 · @Pavel · replaces the Oct 27 14-day plan
 
+The design details (limits, security, failure modes, costs, scaling) are in [`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the plan and the checklist.
+
 **Igeo Cards** (이거, "this one"): point your phone at something, ask *이거 뭐예요?*, and get a Korean vocabulary card for it. The card has the word, its romanization, a beginner example sentence with a hidden English translation, audio, and your own photo on the review side.
 
 ## Goals and scope
@@ -75,23 +77,23 @@ flowchart LR
 
 **`POST /cards/from-photo`, step by step**
 
-1. Check the file type (JPEG/PNG/WebP) and size (5 MB cap), resize to 1024 px on the long side, and check the user's daily limit (429 when it's used up).
+1. The browser downscales the photo to 1024 px before uploading (fast on mobile data). The server still checks the file type (JPEG/PNG/WebP) and size (5 MB cap), re-encodes it, and checks the user's daily upload limit (429 when it's used up).
 2. Store the original and a small thumbnail in S3.
 3. The model service returns the normalized image embedding plus SigLIP's logit scale and bias.
 4. pgvector returns the 10 nearest **verified** words. The API turns cosine similarity into the same sigmoid score `/classify` gives today (`sigmoid(scale * cos + bias)`), so the threshold keeps its meaning.
 5. **Fast path:** if the top score is at or above `RECOGNITION_MIN_SCORE`, use that word. No LLM call for recognition.
-6. **Fallback:** otherwise, send the photo and the 10 candidates to Gemini with a structured-output schema. Gemini answers one of three ways:
+6. **Fallback:** otherwise, if the user's daily fallback limit and the global Gemini cap allow it, send the photo (at Gemini's `low` media resolution, about 280 tokens) and the 10 candidates to Gemini with a structured-output schema. Gemini answers one of three ways:
    - **one of the candidates:** use it;
    - **a new object:** normalize its English name and look it up in `words` (including unverified words, so two users photographing the same new thing share one row). If it isn't there, insert it as `unverified` with Gemini's Korean word and romanization;
    - **can't tell:** show the existing "Is it one of these?" picker.
 
    The answer is validated with Pydantic (a candidate answer must be in the candidate list, `korean` must be Hangul, `romanization` must be Latin letters), with at most 2 retries.
-7. If the word has no sentence yet, generate `example` and `example_en` in one call, validated and retried the same way, and cache them on the word.
-8. Create the `user_cards` row (one per user per word) and return the card. Unverified words show an "unverified" badge.
+7. Create the `user_cards` row (one per user per word) and return the card right away. Unverified words show an "unverified" badge.
+8. **The sentence loads lazily:** the card fragment calls `GET /words/{id}/sentence` on load. If the word has no sentence yet, that route takes a Postgres advisory lock on the word (so two users hitting the same new word cause one Gemini call, not two), generates `example` and `example_en` in one call, validated and retried the same way, and caches them on the word. The slowest LLM call is never part of the photo request.
 
 Every Gemini call is written to `llm_calls` (model, tokens, latency, success), so cost and latency come from data, not estimates.
 
-**When the global daily Gemini cap is reached:** step 6 goes straight to the picker, and step 7 saves the card without a sentence; the sentence is generated the next time the card is viewed after the cap resets.
+**When a limit is reached:** with the user's fallback limit or the global Gemini cap used up, step 6 goes straight to the picker, and step 8 answers "sentence coming later" until the cap resets. The full set of limits (per-IP in Nginx, per user, global, kill switches) is in `ARCHITECTURE.md` section 5.
 
 **Growing the vocabulary**
 
@@ -133,6 +135,7 @@ Only changes are listed; the existing routes stay.
 | --- | --- | --- | --- |
 | POST | /cards/from-photo | yes | pgvector fast path + Gemini fallback; 429 on the daily limit |
 | POST | /photos/{id}/label | yes | Stays: used from "This is wrong" and when Gemini can't tell |
+| GET | /words/{id}/sentence | yes | New: returns the example sentence, generating it once if missing |
 | GET | /auth/google/login, /auth/google/callback | no | New: Google sign-in (OIDC via Authlib) |
 | POST | /auth/logout | yes | New: clears the session cookie |
 | DELETE | /me | yes | New: deletes the account, its rows and its S3 objects |
@@ -152,20 +155,25 @@ Only changes are listed; the existing routes stay.
 **Terraform (`infra/terraform/`)**, with state in S3 (`use_lockfile = true`):
 
 - S3 bucket for photos: private, with lifecycle rules that delete originals under `photos/` after 30 days and backups under `backups/` after 14 days; thumbnails under `thumbs/` live as long as the card
-- ECR repositories for the API and model-service images
-- EC2 instance with an Elastic IP and an instance role (S3 access, ECR pull, SSM)
+- ECR repositories for the API and model-service images, with a lifecycle policy that keeps the last 5 images (each model-service image is several GB)
+- EC2 instance with an Elastic IP and an instance role (S3 access, ECR pull, SSM), `cpu_credits = "standard"` so a busy CPU slows down instead of billing extra
+- Daily EBS snapshots through Data Lifecycle Manager, 7 kept
 - Security group: 80 and 443 only. No port 22: access goes through SSM Session Manager.
 - GitHub OIDC provider and a deploy role limited to pushing to ECR and sending SSM commands to this instance
+- Route 53 health check on `/health`, and CloudWatch alarms for disk, memory and CPU credits, all emailing through SNS
 - AWS Budgets alert at a low monthly amount
 
 **Secrets** (Gemini key, JWT secret, Google client secret, DB password) live in SSM Parameter Store, created by hand, never in Terraform state or the repo. The deploy step writes them to an env file on the instance readable only by its owner.
 
-**Docker:** `infra/docker-compose.prod.yml` runs Nginx, the API, the model service and Postgres from ECR images. Multi-stage builds, non-root users, and the Hugging Face cache in a volume, as already built.
+**Docker:** `infra/docker-compose.prod.yml` runs Nginx, the API, the model service and Postgres from ECR images. Multi-stage builds, non-root users, and the Hugging Face cache in a volume, as already built. On a single box, out-of-memory and a full disk are the likeliest outages, so: a memory limit per container, a 2 GB swap file, Docker log rotation, `docker image prune` on every deploy, and the model revision pinned to a commit hash.
+
+**Nginx:** `client_max_body_size 6m` (the default 1 MB would reject phone photos), per-IP `limit_req` on `/auth/*` and `/cards/from-photo`, and uvicorn trusts `X-Forwarded-For` only from Nginx.
 
 **GitHub Actions**
 
-- `ci.yml` on every push and pull request: Ruff, pytest against a `pgvector/pgvector:pg17` service container, both image builds, `terraform fmt -check` and `terraform validate`
+- `ci.yml` on every push and pull request: Ruff, pytest against a `pgvector/pgvector:pg17` service container, both image builds, gitleaks, `terraform fmt -check` and `terraform validate`
 - `deploy.yml` on pushes to `main`: assume the deploy role through OIDC, push images tagged with the commit SHA to ECR, then send an SSM command to the instance that pulls, runs `alembic upgrade head`, runs `embed_words`, and restarts the stack. Finish with a smoke test of `https://<domain>/health` and fail the workflow if it doesn't answer.
+- **Rollback:** the same workflow, run by hand with an older SHA. It only works if every migration is backward compatible with the previous release (expand first, contract one release later).
 
 **Operations**
 
@@ -176,6 +184,7 @@ Only changes are listed; the existing routes stay.
 **Privacy**
 
 - The upload page says what is kept: originals for 30 days (for "this is wrong" reports and evaluation), thumbnails until the card is deleted, everything when the account is deleted.
+- The notice also says the admin may see photos of unrecognized objects in the review queue.
 - Photos are sent to Google (Gemini) when the fast path isn't sure. Check the current Gemini API terms: free-tier prompts may be used to improve Google's products, so use a billing-enabled key before testers' photos go to Gemini, and say so in the notice.
 - Read the basics of Korea's Personal Information Protection Act (PIPA) before inviting outside users.
 
@@ -184,7 +193,7 @@ Only changes are listed; the existing routes stay.
 **Offline evaluation (`eval/run_eval.py`)**
 
 1. About 50 photos of everyday objects, with no people or personal information, labeled in `eval/labels.csv` (`filename, label_en, in_vocab`). Include hard cases: bad lighting, clutter, and objects that aren't in the vocabulary.
-2. Run three configurations: fast path only, Gemini only, and the hybrid.
+2. Run three configurations: fast path only, Gemini only, and the hybrid. For Gemini, compare `low` and default media resolution (cost vs accuracy).
 3. Record top-1 and top-3 accuracy (top-1 for Gemini), median and p95 latency, cost per card (from `llm_calls` token counts and the current price list, with its date), and the fallback rate.
 4. Sweep `RECOGNITION_MIN_SCORE` and pick the value with the best accuracy/cost trade-off; save every run to `eval/results/`.
 5. Korean quality: a native speaker reviews a sample of generated sentences and Gemini-proposed words. Optional: an LLM judge scores the same sample, and you report how often it agrees with the human.
@@ -206,7 +215,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 0: rename to Igeo Cards**
 
-- [ ] Rename in code and config: `pyproject.toml` (`igeo-cards`), `.env.example` and `app/config.py` (DB `igeo`, test DB `igeo_test`), compose project name, test bucket names, FastAPI titles, page title/header and the `localStorage` key, Dockerfile comments, README, CLAUDE.md commands. The compose project name change starts a fresh local DB volume.
+- [x] Rename in code and config: `pyproject.toml` (`igeo-cards`), `.env.example` and `app/config.py` (DB `igeo`, test DB `igeo_test`), compose project name, test bucket names, FastAPI titles, page title/header and the `localStorage` key, Dockerfile comments, README, CLAUDE.md commands. The compose project name change starts a fresh local DB volume.
 
 **Phase 1: recognition on pgvector**
 
@@ -217,10 +226,11 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 2: first deploy**
 
-- [ ] Per-user daily limit and the global daily Gemini cap, with 429 responses (before the URL is public)
+- [ ] Limits before the URL is public: per-user daily uploads and Gemini fallbacks, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
 - [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain
 - [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert
-- [ ] `docker-compose.prod.yml`, Nginx, HTTPS, secrets from SSM Parameter Store; first deploy by hand
+- [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
+- [ ] Single-box hardening: memory limits, swap, log rotation, alarms, health check
 - [ ] `ci.yml`
 - [ ] `deploy.yml` with the `/health` smoke test
 - [ ] Test the camera upload from your phone over HTTPS
@@ -229,7 +239,8 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 - [ ] `llm_calls` table, written by every Gemini call
 - [ ] Gemini vision fallback with candidates, the three answer types, and unverified words
-- [ ] `example_en` translation, hidden until tapped
+- [ ] Lazy sentence loading (`GET /words/{id}/sentence` with an advisory lock) and the `example_en` translation, hidden until tapped
+- [ ] Gemini circuit breaker, and falling back to Gemini when the model service is down
 - [ ] Admin role and the review queue (approve / edit / merge / reject), then `embed_words`
 - [ ] The picker only appears from "This is wrong" and when Gemini can't tell
 
@@ -239,6 +250,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [ ] Thumbnails and the photo on the review card; the 30-day lifecycle on originals
 - [ ] `DELETE /me` (account deletion)
 - [ ] PWA: manifest, icons, service worker for static files
+- [ ] Downscale photos in the browser before upload; test on a real iPhone and Android phone
 - [ ] Mobile polish, empty states, error messages, privacy notice
 - [ ] Structured logs, Sentry, nightly backup with one restore test
 
@@ -282,7 +294,8 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 | Risk | What to do |
 | --- | --- |
-| Gemini bill from abuse or a bug | Per-user limit, global daily cap, AWS and Google billing alerts |
+| Gemini bill from abuse or a bug | Per-IP and per-user limits, global daily cap, kill switches, AWS and Google billing alerts |
+| Gemini model retired or repriced | `GEMINI_MODEL` is configurable; re-run the eval before switching; the fast path works without Gemini |
 | Wrong Korean from Gemini | Unverified badge, admin review, native-speaker check |
 | Model service too big for the instance | Measure in phase 1; ONNX stretch; a bigger instance for the test period |
 | Google sign-in blocked for testers | In the consent screen's "Testing" mode only listed test users can sign in; check Google's current rules and publish it with basic scopes only (openid, email, profile). Email/password keeps working. |

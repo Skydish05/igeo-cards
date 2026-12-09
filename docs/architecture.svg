@@ -1,0 +1,333 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="925" viewBox="0 0 1440 925" role="img" aria-labelledby="title desc">
+  <title id="title">Igeo Cards system architecture</title>
+  <desc id="desc">A phone browser uploads a photo through Nginx to a FastAPI service on one EC2 instance. The API stores photos in S3, gets an embedding from the model service, finds the nearest words in Postgres with pgvector, and asks Gemini only when unsure. GitHub Actions deploys through ECR and SSM; Terraform provisions AWS.</desc>
+  <defs>
+    <style>
+      text { font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+      .h1 { font-size: 30px; font-weight: 700; fill: #0f172a; letter-spacing: -0.5px; }
+      .h1-light { font-weight: 500; fill: #64748b; }
+      .lead { font-size: 15px; fill: #475569; }
+      .title { font-size: 14.5px; font-weight: 650; fill: #0f172a; }
+      .sub { font-size: 11.5px; fill: #64748b; }
+      .tiny { font-size: 11px; fill: #94a3b8; }
+      .pill { font-size: 12px; font-weight: 650; fill: #ffffff; letter-spacing: 0.2px; }
+      .chip { font-size: 11px; font-weight: 550; }
+      .legend { font-size: 12px; fill: #475569; }
+      .badge { font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .step { font-size: 12.5px; fill: #e2e8f0; }
+      .card { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1; }
+      .ico { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .flow { fill: none; stroke: #6366f1; stroke-width: 2.2; }
+      .maybe { fill: none; stroke: #3b82f6; stroke-width: 2; stroke-dasharray: 6 5; }
+      .ops { fill: none; stroke: #94a3b8; stroke-width: 1.6; stroke-dasharray: 5 4; }
+      .pipe { fill: none; stroke: #8b5cf6; stroke-width: 1.8; }
+    </style>
+
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#e2e8f0"/>
+    </pattern>
+    <linearGradient id="photo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a5b4fc"/>
+      <stop offset="1" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e1b4b"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-15%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+
+    <marker id="a-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6366f1"/>
+    </marker>
+    <marker id="a-maybe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#3b82f6"/>
+    </marker>
+    <marker id="a-ops" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/>
+    </marker>
+    <marker id="a-pipe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#8b5cf6"/>
+    </marker>
+
+    <!-- Icons, drawn around (0,0) in a 20x20 box, coloured by the `color` of each <use>. -->
+    <g id="i-shield" class="ico"><path d="M0 -10 L8 -7 V-1 C8 5 4.5 8.5 0 10 C-4.5 8.5 -8 5 -8 -1 V-7 Z"/><path d="M-3.5 0 L-1 2.5 L3.5 -2.5"/></g>
+    <g id="i-bolt"><path d="M2 -10 L-6.5 2 H-0.5 L-2 10 L6.5 -2 H0.5 Z" fill="currentColor"/></g>
+    <g id="i-chip" class="ico"><rect x="-6" y="-6" width="12" height="12" rx="2"/><rect x="-2.5" y="-2.5" width="5" height="5" rx="1"/><path d="M-3 -6 V-9 M3 -6 V-9 M-3 6 V9 M3 6 V9 M-6 -3 H-9 M-6 3 H-9 M6 -3 H9 M6 3 H9"/></g>
+    <g id="i-db" class="ico"><ellipse cx="0" cy="-6" rx="7.5" ry="3"/><path d="M-7.5 -6 V6 C-7.5 7.7 -4.1 9 0 9 C4.1 9 7.5 7.7 7.5 6 V-6"/><path d="M-7.5 0 C-7.5 1.7 -4.1 3 0 3 C4.1 3 7.5 1.7 7.5 0"/></g>
+    <g id="i-refresh" class="ico"><path d="M6.5 -4.5 A7.5 7.5 0 1 0 7.5 1.5"/><path d="M7.2 -9 L6.8 -4.2 L2.2 -4.8"/></g>
+    <g id="i-bucket" class="ico"><path d="M-8 -5 L-6 7.5 C-5.5 9.3 5.5 9.3 6 7.5 L8 -5"/><ellipse cx="0" cy="-5" rx="8" ry="3"/></g>
+    <g id="i-box" class="ico"><path d="M0 -9 L8 -5 V5 L0 9 L-8 5 V-5 Z"/><path d="M-8 -5 L0 -1 L8 -5 M0 -1 V9"/></g>
+    <g id="i-key" class="ico"><circle cx="-4" cy="0" r="4.2"/><path d="M0.2 0 H9 M6 0 V3.5 M9 0 V3"/></g>
+    <g id="i-pulse" class="ico"><path d="M-10 0 H-5 L-2 -7 L2 7 L5 0 H10"/></g>
+    <g id="i-spark"><path d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10 Z" fill="currentColor"/></g>
+    <g id="i-user" class="ico"><circle cx="0" cy="-3.5" r="4"/><path d="M-7.5 9 C-7 4 -3.5 2 0 2 C3.5 2 7 4 7.5 9"/></g>
+    <g id="i-branch" class="ico"><circle cx="-4" cy="-7" r="2.3"/><circle cx="-4" cy="7" r="2.3"/><circle cx="5" cy="-2" r="2.3"/><path d="M-4 -4.7 V4.7 M5 0.3 C5 4 -1 3 -3 5.2"/></g>
+    <g id="i-check" class="ico"><circle r="8.5"/><path d="M-4 0 L-1 3 L4.5 -3"/></g>
+    <g id="i-upload" class="ico"><path d="M0 5 V-8 M-5 -3 L0 -8 L5 -3"/><path d="M-8 3 V8 H8 V3"/></g>
+    <g id="i-layers" class="ico"><path d="M0 -9 L9 -4.5 L0 0 L-9 -4.5 Z"/><path d="M-9 0 L0 4.5 L9 0"/><path d="M-9 4.5 L0 9 L9 4.5"/></g>
+    <g id="i-server" class="ico"><rect x="-9" y="-8" width="18" height="7" rx="2"/><rect x="-9" y="1" width="18" height="7" rx="2"/><path d="M-5 -4.5 H-4.9 M-5 4.5 H-4.9"/></g>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1440" height="925" rx="28" fill="#f8fafc"/>
+  <rect width="1440" height="925" rx="28" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <text x="56" y="66" class="h1">Igeo Cards<tspan class="h1-light"> · system architecture</tspan></text>
+  <text x="56" y="98" class="lead">Photograph something, ask “이거 뭐예요?”, get a Korean vocabulary card. Our own server handles most photos; Gemini only helps when it isn’t sure.</text>
+
+  <g transform="translate(0,0)">
+    <line x1="928" y1="58" x2="958" y2="58" class="flow"/>
+    <text x="966" y="62" class="legend">request path</text>
+    <line x1="1064" y1="58" x2="1094" y2="58" class="maybe"/>
+    <text x="1102" y="62" class="legend">only when needed</text>
+    <line x1="1232" y1="58" x2="1262" y2="58" class="ops"/>
+    <text x="1270" y="62" class="legend">deploy &amp; ops</text>
+  </g>
+
+  <!-- ============ AWS region ============ -->
+  <rect x="290" y="130" width="770" height="592" rx="22" fill="#fffaf3" stroke="#f8cf98" stroke-width="1.5"/>
+  <rect x="310" y="142" width="214" height="26" rx="13" fill="#f59e0b"/>
+  <text x="417" y="159.5" class="pill" text-anchor="middle">AWS · Seoul · ap-northeast-2</text>
+  <rect x="534" y="142" width="132" height="26" rx="13" fill="#ffffff" stroke="#f8cf98"/>
+  <text x="600" y="159" class="chip" fill="#b45309" text-anchor="middle">managed by Terraform</text>
+
+  <!-- EC2 instance -->
+  <rect x="318" y="215" width="714" height="337" rx="18" fill="#ffffff" fill-opacity="0.75" stroke="#fdba74" stroke-width="1.4" stroke-dasharray="7 5"/>
+  <use href="#i-server" x="344" y="239" color="#c2410c"/>
+  <text x="362" y="244" class="title" fill="#9a3412" style="fill:#9a3412">EC2 instance</text>
+  <rect x="466" y="228" width="108" height="22" rx="11" fill="#fff7ed" stroke="#fed7aa"/>
+  <text x="520" y="243" class="chip" fill="#9a3412" text-anchor="middle">Docker Compose</text>
+  <rect x="582" y="228" width="132" height="22" rx="11" fill="#fff7ed" stroke="#fed7aa"/>
+  <text x="648" y="243" class="chip" fill="#9a3412" text-anchor="middle">memory limits + swap</text>
+
+  <!-- Nginx -->
+  <g filter="url(#shadow)"><rect x="345" y="322" width="165" height="120" rx="14" class="card"/></g>
+  <rect x="359" y="336" width="32" height="32" rx="9" fill="#ecfdf5"/>
+  <use href="#i-shield" x="375" y="352" color="#059669"/>
+  <text x="401" y="357" class="title">Nginx</text>
+  <text x="359" y="392" class="sub">TLS · Let’s Encrypt</text>
+  <text x="359" y="409" class="sub">per-IP rate limits</text>
+  <text x="359" y="426" class="sub">6 MB upload cap</text>
+
+  <!-- API -->
+  <g filter="url(#shadow)"><rect x="560" y="300" width="205" height="165" rx="14" fill="#ffffff" stroke="#6366f1" stroke-width="1.8"/></g>
+  <rect x="574" y="314" width="32" height="32" rx="9" fill="#eef2ff"/>
+  <use href="#i-bolt" x="590" y="330" color="#4f46e5"/>
+  <text x="616" y="335" class="title" style="font-size:15px">API · FastAPI</text>
+  <text x="574" y="372" class="sub">Auth · JWT cookie · OIDC</text>
+  <text x="574" y="390" class="sub">Limits &amp; daily Gemini cap</text>
+  <text x="574" y="408" class="sub">Recognition pipeline</text>
+  <text x="574" y="426" class="sub">HTMX pages + JSON API</text>
+  <text x="574" y="444" class="sub">Stateless by design</text>
+
+  <!-- Model service -->
+  <g filter="url(#shadow)"><rect x="820" y="250" width="190" height="100" rx="14" class="card"/></g>
+  <rect x="834" y="264" width="32" height="32" rx="9" fill="#fdf4ff"/>
+  <use href="#i-chip" x="850" y="280" color="#a21caf"/>
+  <text x="876" y="285" class="title">Model service</text>
+  <text x="834" y="318" class="sub">SigLIP 2 image tower</text>
+  <text x="834" y="336" class="sub">photo → embedding</text>
+
+  <!-- Postgres -->
+  <g filter="url(#shadow)"><rect x="820" y="368" width="190" height="100" rx="14" class="card"/></g>
+  <rect x="834" y="382" width="32" height="32" rx="9" fill="#f0f9ff"/>
+  <use href="#i-db" x="850" y="398" color="#0369a1"/>
+  <text x="876" y="403" class="title">PostgreSQL</text>
+  <text x="834" y="436" class="sub">pgvector: word vectors</text>
+  <text x="834" y="454" class="sub">words, cards, llm_calls</text>
+
+  <!-- embed_words job -->
+  <rect x="820" y="488" width="190" height="48" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/>
+  <rect x="830" y="500" width="24" height="24" rx="7" fill="#f1f5f9"/>
+  <use href="#i-refresh" x="842" y="512" color="#475569" transform="translate(842 512) scale(0.8) translate(-842 -512)"/>
+  <text x="864" y="508" class="title" style="font-size:12.5px">embed_words job</text>
+  <text x="864" y="525" class="sub" style="font-size:11px">one-off · text tower</text>
+
+  <!-- AWS managed services row -->
+  <g filter="url(#shadow)"><rect x="318" y="580" width="165" height="120" rx="14" class="card"/></g>
+  <rect x="332" y="594" width="32" height="32" rx="9" fill="#fff7ed"/>
+  <use href="#i-box" x="348" y="610" color="#c2410c"/>
+  <text x="374" y="615" class="title">ECR</text>
+  <text x="332" y="648" class="sub">API + model images</text>
+  <text x="332" y="666" class="sub">tagged by commit SHA</text>
+  <text x="332" y="684" class="sub">keeps the last 5</text>
+
+  <g filter="url(#shadow)"><rect x="501" y="580" width="165" height="120" rx="14" class="card"/></g>
+  <rect x="515" y="594" width="32" height="32" rx="9" fill="#f0fdf4"/>
+  <use href="#i-bucket" x="531" y="610" color="#15803d"/>
+  <text x="557" y="615" class="title">S3</text>
+  <text x="515" y="648" class="sub">originals · 30 days</text>
+  <text x="515" y="666" class="sub">thumbnails · per card</text>
+  <text x="515" y="684" class="sub">nightly DB backups</text>
+
+  <g filter="url(#shadow)"><rect x="684" y="580" width="165" height="120" rx="14" class="card"/></g>
+  <rect x="698" y="594" width="32" height="32" rx="9" fill="#fefce8"/>
+  <use href="#i-key" x="714" y="610" color="#a16207"/>
+  <text x="740" y="615" class="title">SSM</text>
+  <text x="698" y="648" class="sub">secrets store</text>
+  <text x="698" y="666" class="sub">Run Command deploys</text>
+  <text x="698" y="684" class="sub">shell access, no SSH</text>
+
+  <g filter="url(#shadow)"><rect x="867" y="580" width="165" height="120" rx="14" class="card"/></g>
+  <rect x="881" y="594" width="32" height="32" rx="9" fill="#fef2f2"/>
+  <use href="#i-pulse" x="897" y="610" color="#dc2626"/>
+  <text x="923" y="615" class="title">Monitoring</text>
+  <text x="881" y="648" class="sub">Route 53 health check</text>
+  <text x="881" y="666" class="sub">CloudWatch alarms</text>
+  <text x="881" y="684" class="sub">Sentry · JSON logs</text>
+
+  <!-- ============ Google ============ -->
+  <rect x="1090" y="130" width="294" height="310" rx="22" fill="#f3f7ff" stroke="#c7dafc" stroke-width="1.5"/>
+  <rect x="1108" y="142" width="74" height="26" rx="13" fill="#3b82f6"/>
+  <text x="1145" y="159.5" class="pill" text-anchor="middle">Google</text>
+
+  <g filter="url(#shadow)"><rect x="1112" y="188" width="250" height="118" rx="14" class="card"/></g>
+  <rect x="1126" y="202" width="32" height="32" rx="9" fill="#eff6ff"/>
+  <use href="#i-spark" x="1142" y="218" color="#2563eb"/>
+  <text x="1168" y="223" class="title">Gemini API</text>
+  <text x="1126" y="256" class="sub">names objects we’re unsure of</text>
+  <text x="1126" y="274" class="sub">writes example sentences</text>
+  <text x="1126" y="292" class="sub">paid tier · low-res images</text>
+
+  <g filter="url(#shadow)"><rect x="1112" y="322" width="250" height="100" rx="14" class="card"/></g>
+  <rect x="1126" y="336" width="32" height="32" rx="9" fill="#eff6ff"/>
+  <use href="#i-user" x="1142" y="352" color="#2563eb"/>
+  <text x="1168" y="357" class="title">Google sign-in</text>
+  <text x="1126" y="392" class="sub">OpenID Connect via Authlib</text>
+  <text x="1126" y="410" class="sub">links verified emails only</text>
+
+  <!-- ============ Steps panel ============ -->
+  <rect x="1090" y="462" width="294" height="260" rx="20" fill="url(#panel)"/>
+  <text x="1112" y="496" class="title" style="fill:#ffffff">How a photo becomes a card</text>
+  <g>
+    <circle cx="1122" cy="530" r="10" fill="#6366f1"/><text x="1122" y="534" class="badge" text-anchor="middle">1</text>
+    <text x="1142" y="534.5" class="step">Upload a resized photo</text>
+    <circle cx="1122" cy="562" r="10" fill="#6366f1"/><text x="1122" y="566" class="badge" text-anchor="middle">2</text>
+    <text x="1142" y="566.5" class="step">Save original + thumbnail</text>
+    <circle cx="1122" cy="594" r="10" fill="#6366f1"/><text x="1122" y="598" class="badge" text-anchor="middle">3</text>
+    <text x="1142" y="598.5" class="step">Embed it with SigLIP 2</text>
+    <circle cx="1122" cy="626" r="10" fill="#6366f1"/><text x="1122" y="630" class="badge" text-anchor="middle">4</text>
+    <text x="1142" y="630.5" class="step">pgvector: 10 nearest words</text>
+    <circle cx="1122" cy="658" r="10" fill="#3b82f6"/><text x="1122" y="662" class="badge" text-anchor="middle">5</text>
+    <text x="1142" y="662.5" class="step">Unsure? Gemini names it</text>
+    <circle cx="1122" cy="690" r="10" fill="#3b82f6"/><text x="1122" y="694" class="badge" text-anchor="middle">6</text>
+    <text x="1142" y="694.5" class="step">Sentence, once per word</text>
+  </g>
+
+  <!-- ============ User side ============ -->
+  <rect x="88" y="198" width="126" height="34" rx="17" fill="#6366f1"/>
+  <path d="M143 231 L151 244 L158 231 Z" fill="#6366f1"/>
+  <text x="151" y="220" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">이거 뭐예요?</text>
+
+  <g filter="url(#shadow)"><rect x="56" y="250" width="190" height="262" rx="18" class="card"/></g>
+  <rect x="113" y="266" width="76" height="138" rx="15" fill="#0f172a"/>
+  <rect x="141" y="271" width="20" height="4" rx="2" fill="#334155"/>
+  <rect x="119" y="280" width="64" height="116" rx="9" fill="#ffffff"/>
+  <rect x="124" y="286" width="54" height="40" rx="6" fill="url(#photo)"/>
+  <!-- a mug: body, handle, steam -->
+  <rect x="140" y="299" width="15" height="19" rx="3" fill="#ffffff"/>
+  <path d="M155 303 C161 303 161 313 155 313" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M144 296 C142 293 146 292 144 289 M151 296 C149 293 153 292 151 289" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.9"/>
+  <text x="151" y="349" font-size="17" font-weight="700" fill="#0f172a" text-anchor="middle">컵</text>
+  <text x="151" y="363" font-size="8.5" fill="#64748b" text-anchor="middle">keop · cup</text>
+  <rect x="136" y="371" width="30" height="13" rx="6.5" fill="#eef2ff"/>
+  <text x="151" y="380.5" font-size="7.5" font-weight="700" fill="#4f46e5" text-anchor="middle">Box 1</text>
+  <text x="151" y="438" class="title" text-anchor="middle" style="font-size:15px">Phone browser</text>
+  <text x="151" y="458" class="sub" text-anchor="middle">PWA · HTMX · DaisyUI</text>
+  <text x="151" y="476" class="sub" text-anchor="middle">resizes photos to 1024 px</text>
+  <text x="151" y="494" class="sub" text-anchor="middle">before upload</text>
+
+  <!-- Guardrails -->
+  <g filter="url(#shadow)"><rect x="56" y="540" width="190" height="182" rx="18" class="card"/></g>
+  <rect x="74" y="540" width="154" height="4" rx="2" fill="#10b981"/>
+  <rect x="70" y="556" width="28" height="28" rx="8" fill="#ecfdf5"/>
+  <use href="#i-shield" x="84" y="570" color="#059669" transform="translate(84 570) scale(0.85) translate(-84 -570)"/>
+  <text x="108" y="575" class="title">Guardrails</text>
+  <g class="sub">
+    <circle cx="74" cy="603" r="2.5" fill="#10b981"/><text x="84" y="607" class="sub">per-IP limits in Nginx</text>
+    <circle cx="74" cy="624" r="2.5" fill="#10b981"/><text x="84" y="628" class="sub">30 uploads / user / day</text>
+    <circle cx="74" cy="645" r="2.5" fill="#10b981"/><text x="84" y="649" class="sub">10 Gemini / user / day</text>
+    <circle cx="74" cy="666" r="2.5" fill="#10b981"/><text x="84" y="670" class="sub">500 Gemini calls / day</text>
+    <circle cx="74" cy="687" r="2.5" fill="#10b981"/><text x="84" y="691" class="sub">on/off: signup, Gemini</text>
+    <circle cx="74" cy="708" r="2.5" fill="#10b981"/><text x="84" y="712" class="sub">AWS + Google budget alerts</text>
+  </g>
+
+  <!-- ============ GitHub ============ -->
+  <rect x="56" y="760" width="1328" height="125" rx="22" fill="#f7f5ff" stroke="#ddd6fe" stroke-width="1.5"/>
+  <rect x="76" y="772" width="124" height="24" rx="12" fill="#7c3aed"/>
+  <text x="138" y="788.5" class="pill" text-anchor="middle">GitHub · CI/CD</text>
+
+  <g filter="url(#shadow)"><rect x="80" y="806" width="170" height="64" rx="14" class="card"/></g>
+  <rect x="92" y="822" width="32" height="32" rx="9" fill="#f5f3ff"/>
+  <use href="#i-branch" x="108" y="838" color="#7c3aed"/>
+  <text x="134" y="835" class="title" style="font-size:13.5px">Push to main</text>
+  <text x="134" y="853" class="sub" style="font-size:11px">one commit per item</text>
+
+  <g filter="url(#shadow)"><rect x="290" y="806" width="410" height="64" rx="14" class="card"/></g>
+  <rect x="302" y="822" width="32" height="32" rx="9" fill="#f5f3ff"/>
+  <use href="#i-check" x="318" y="838" color="#7c3aed"/>
+  <text x="344" y="835" class="title" style="font-size:13.5px">CI · every push</text>
+  <text x="344" y="853" class="sub" style="font-size:11px">Ruff · pytest + pgvector · gitleaks · terraform validate</text>
+
+  <g filter="url(#shadow)"><rect x="740" y="806" width="390" height="64" rx="14" class="card"/></g>
+  <rect x="752" y="822" width="32" height="32" rx="9" fill="#f5f3ff"/>
+  <use href="#i-upload" x="768" y="838" color="#7c3aed"/>
+  <text x="794" y="835" class="title" style="font-size:13.5px">Deploy · on main</text>
+  <text x="794" y="853" class="sub" style="font-size:11px">OIDC role → push to ECR → SSM command → /health</text>
+
+  <g filter="url(#shadow)"><rect x="1170" y="806" width="190" height="64" rx="14" class="card"/></g>
+  <rect x="1182" y="822" width="32" height="32" rx="9" fill="#f5f3ff"/>
+  <use href="#i-layers" x="1198" y="838" color="#6d28d9"/>
+  <text x="1224" y="835" class="title" style="font-size:13.5px">Terraform</text>
+  <text x="1224" y="853" class="sub" style="font-size:11px">all AWS resources</text>
+
+  <!-- ============ Arrows ============ -->
+  <!-- 1: phone -> nginx -> api -->
+  <path d="M246 382 H341" class="flow" marker-end="url(#a-flow)"/>
+  <path d="M510 382 H556" class="flow" marker-end="url(#a-flow)"/>
+  <!-- 2: api -> s3 -->
+  <path d="M612 465 V576" class="flow" marker-end="url(#a-flow)"/>
+  <!-- 3: api -> model service -->
+  <path d="M765 325 H816" class="flow" marker-end="url(#a-flow)"/>
+  <!-- 4: api -> postgres -->
+  <path d="M765 418 H816" class="flow" marker-end="url(#a-flow)"/>
+  <!-- 5/6: api -> gemini (only when needed), branch to sign-in -->
+  <path d="M735 300 V186 Q735 172 749 172 H1062 Q1076 172 1076 186 V233 Q1076 247 1090 247 H1108" class="maybe" marker-end="url(#a-maybe)"/>
+  <path d="M1076 247 V358 Q1076 372 1090 372 H1108" class="maybe" marker-end="url(#a-maybe)"/>
+  <!-- job -> postgres -->
+  <path d="M915 488 V472" class="ops" marker-end="url(#a-ops)"/>
+  <!-- managed services -> instance -->
+  <path d="M400 578 V556" class="ops" marker-end="url(#a-ops)"/>
+  <path d="M766 578 V556" class="ops" marker-end="url(#a-ops)"/>
+  <path d="M950 578 V556" class="ops" marker-end="url(#a-ops)"/>
+  <!-- github pipeline -->
+  <path d="M250 838 H286" class="pipe" marker-end="url(#a-pipe)"/>
+  <path d="M700 838 H736" class="pipe" marker-end="url(#a-pipe)"/>
+  <path d="M760 805 V748 Q760 740 752 740 H408 Q400 740 400 732 V704" class="ops" marker-end="url(#a-ops)"/>
+  <path d="M800 805 V704" class="ops" marker-end="url(#a-ops)"/>
+  <path d="M1265 805 V748 Q1265 740 1257 740 H1048 Q1040 740 1040 732 V726" class="ops" marker-end="url(#a-ops)"/>
+  <rect x="1116" y="731" width="68" height="18" rx="9" fill="#f8fafc"/>
+  <text x="1150" y="744" class="tiny" text-anchor="middle" font-style="italic">provisions</text>
+  <rect x="540" y="731" width="80" height="18" rx="9" fill="#f8fafc"/>
+  <text x="580" y="744" class="tiny" text-anchor="middle" font-style="italic">push images</text>
+
+  <!-- Gemini arrow label -->
+  <rect x="758" y="160" width="298" height="24" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <circle cx="774" cy="172" r="9" fill="#3b82f6"/><text x="774" y="176" class="badge" text-anchor="middle" style="font-size:10px">5</text>
+  <text x="788" y="176" font-size="11.5" fill="#1e40af">only if unsure</text>
+  <circle cx="893" cy="172" r="9" fill="#3b82f6"/><text x="893" y="176" class="badge" text-anchor="middle" style="font-size:10px">6</text>
+  <text x="907" y="176" font-size="11.5" fill="#1e40af">sentence, once per word</text>
+
+  <!-- Step badges on the request path -->
+  <circle cx="270" cy="382" r="11" fill="#6366f1" stroke="#ffffff" stroke-width="2"/><text x="270" y="386" class="badge" text-anchor="middle">1</text>
+  <circle cx="612" cy="515" r="11" fill="#6366f1" stroke="#ffffff" stroke-width="2"/><text x="612" y="519" class="badge" text-anchor="middle">2</text>
+  <circle cx="789" cy="325" r="11" fill="#6366f1" stroke="#ffffff" stroke-width="2"/><text x="789" y="329" class="badge" text-anchor="middle">3</text>
+  <circle cx="789" cy="418" r="11" fill="#6366f1" stroke="#ffffff" stroke-width="2"/><text x="789" y="422" class="badge" text-anchor="middle">4</text>
+
+  <!-- Footer -->
+  <text x="56" y="911" class="tiny">Igeo Cards · docs/architecture.svg · Dec 2026</text>
+  <text x="1384" y="911" class="tiny" text-anchor="end">Numbers 1–6 follow one photo from upload to card</text>
+</svg>
