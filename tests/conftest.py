@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 # Set before any test imports app.main (which builds the app, and so the settings,
 # at import time). Assigned, not setdefault, so tests never depend on your shell or .env.
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-characters-long"
-os.environ["S3_BUCKET"] = "phocab-test-photos"
+os.environ["S3_BUCKET"] = "igeo-cards-test-photos"
 os.environ["GEMINI_API_KEY"] = "test-only-not-a-real-key"
 # Fake AWS credentials so boto3 can never pick up a real profile from your machine;
 # S3 tests run against moto's in-memory S3.
@@ -26,7 +26,7 @@ from app.main import create_app  # noqa: E402
 
 # A separate database from the dev one, so running tests never wipes your data.
 TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://phocab:phocab@localhost:5432/phocab_test"
+    "TEST_DATABASE_URL", "postgresql+psycopg://igeo:igeo@localhost:5432/igeo_test"
 )
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

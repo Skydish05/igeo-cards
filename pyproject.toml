@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "phocab"
+name = "igeo-cards"
 version = "0.1.0"
 description = "Photograph an everyday object, get a Korean vocabulary card."
 readme = "README.md"

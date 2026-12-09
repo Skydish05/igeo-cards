@@ -1,7 +1,7 @@
 # Local development: Postgres, the model service, and the API.
 #   docker compose -f infra/docker-compose.yml up --build
 # Fixed project name; otherwise Compose names it after the folder ("infra").
-name: phocab
+name: igeo-cards
 
 services:
   db:
@@ -11,9 +11,9 @@ services:
     environment:
       # Local-only defaults so `docker compose up` works without a .env; the
       # real server sets its own values through the environment.
-      POSTGRES_USER: ${POSTGRES_USER:-phocab}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phocab}
-      POSTGRES_DB: ${POSTGRES_DB:-phocab}
+      POSTGRES_USER: ${POSTGRES_USER:-igeo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-igeo}
+      POSTGRES_DB: ${POSTGRES_DB:-igeo}
     ports:
       # Bound to localhost so the dev database isn't reachable from the LAN.
       - "127.0.0.1:5432:5432"
@@ -50,7 +50,7 @@ services:
     environment:
       # Override the .env values, which point at localhost for running uvicorn on
       # the host. Inside a container, localhost is the container itself.
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-phocab}:${POSTGRES_PASSWORD:-phocab}@db:5432/${POSTGRES_DB:-phocab}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-igeo}:${POSTGRES_PASSWORD:-igeo}@db:5432/${POSTGRES_DB:-igeo}
       MODEL_SERVICE_URL: http://model_service:8001
       # No values on purpose: Compose copies these from the shell that runs
       # `docker compose up` (e.g. after `aws configure export-credentials`), so

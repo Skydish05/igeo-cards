@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Phocab</title>
+  <title>Igeo Cards</title>
   {# CDN builds keep this item to zero build tooling. The Tailwind Play CDN compiles
      classes in the browser, which is fine for an MVP; a compiled CSS file can
      replace it during the "mobile layout polish" item. Versions are pinned so a
@@ -16,7 +16,7 @@
 <body class="min-h-screen bg-base-200">
 <main class="mx-auto max-w-md p-4 space-y-4">
   <header class="flex items-center justify-between">
-    <h1 class="text-2xl font-bold">Phocab</h1>
+    <h1 class="text-2xl font-bold">Igeo Cards</h1>
     <div id="whoami" class="hidden items-center gap-2 text-sm">
       <span id="whoami-email" class="opacity-70"></span>
       <button id="logout" class="btn btn-ghost btn-xs">Log out</button>
@@ -101,7 +101,7 @@
   // header (no cookies). Trade-off: a script injected by XSS could read it. Jinja
   // autoescaping and no third-party scripts beyond pinned CDN libraries limit
   // that; moving to an HttpOnly cookie would also need CSRF protection.
-  const TOKEN_KEY = "phocab_token";
+  const TOKEN_KEY = "igeo_cards_token";
   const $ = (id) => document.getElementById(id);
 
   function showError(message) {

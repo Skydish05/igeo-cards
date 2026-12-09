@@ -1,6 +1,6 @@
 # Model service image. Build from the repo root (the package must be importable
 # as `model_service`):
-#   docker build -f model_service/Dockerfile -t phocab-model .
+#   docker build -f model_service/Dockerfile -t igeo-cards-model .
 
 # --- builder: install the ML dependencies into a self-contained venv ---
 FROM python:3.12-slim AS builder

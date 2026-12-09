@@ -1,4 +1,4 @@
-# Phocab
+# Igeo Cards
 
 Photograph an everyday object and get a Korean vocabulary card (word, romanization,
 example sentences, audio), reviewed with Leitner boxes.

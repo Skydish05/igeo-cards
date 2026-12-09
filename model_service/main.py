@@ -48,7 +48,7 @@ def create_app(classifier_factory: Callable[[], Classifier] = build_classifier) 
         app.state.classifier = classifier_factory()
         yield
 
-    app = FastAPI(title="Phocab model service", lifespan=lifespan)
+    app = FastAPI(title="Igeo Cards model service", lifespan=lifespan)
 
     @app.get("/health")
     def health() -> dict[str, str]:

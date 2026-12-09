@@ -20,7 +20,7 @@ from app.services.images import MAX_UPLOAD_BYTES
 from app.services.recognizer import Recognition, RecognitionError
 from app.services.storage import PhotoStorage
 
-BUCKET = "phocab-test-photos"
+BUCKET = "igeo-cards-test-photos"
 REGION = "ap-northeast-2"
 # A small fixed vocabulary, so these tests don't break when labels_ko.csv is edited.
 VOCAB = {

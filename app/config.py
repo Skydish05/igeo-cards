@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     # Default matches infra/docker-compose.yml's local-only credentials, so
     # uvicorn works without a .env; the server sets DATABASE_URL.
-    database_url: str = "postgresql+psycopg://phocab:phocab@localhost:5432/phocab"
+    database_url: str = "postgresql+psycopg://igeo:igeo@localhost:5432/igeo"
 
     # No default on purpose: a default secret would silently become the production
     # secret on some deploy. Missing or short (guessable) secrets fail at startup.

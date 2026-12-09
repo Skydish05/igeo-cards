@@ -8,7 +8,7 @@ def create_app() -> FastAPI:
     # A factory instead of a bare global lets tests build a fresh app
     # (with overridden settings/dependencies) without import-time side effects.
     settings = get_settings()
-    app = FastAPI(title="Phocab", debug=settings.app_env == "development")
+    app = FastAPI(title="Igeo Cards", debug=settings.app_env == "development")
 
     @app.get("/health")
     def health() -> dict[str, str]:

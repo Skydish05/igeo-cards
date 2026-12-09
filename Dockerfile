@@ -1,5 +1,5 @@
 # API image. Build from the repo root:
-#   docker build -t phocab-api .
+#   docker build -t igeo-cards-api .
 
 # --- builder: install dependencies into a self-contained venv ---
 FROM python:3.12-slim AS builder
@@ -8,7 +8,7 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Only the dependency list from pyproject.toml, not the phocab package itself:
+# Only the dependency list from pyproject.toml, not the igeo-cards package itself:
 # app/config.py locates labels_ko.csv relative to the source tree, which breaks
 # once `app` is installed into site-packages. Copying only pyproject.toml also
 # means this layer is rebuilt when dependencies change, not on every code edit.
