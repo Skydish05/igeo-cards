@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models import Word, WordSource, WordStatus
-from app.services.cache import Vocabulary, load_vocabulary
+from app.services.cache import Vocabulary, load_vocabulary, normalize_label
 
 # Any fixed number works; it only has to be the same for every process. It makes
 # two API replicas starting at once take turns instead of racing on the inserts.
@@ -39,6 +39,10 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
     - A word whose Korean, romanization or TOPIK level changed is updated, and its
       example sentence is cleared: all three are inputs to the sentence prompt, so
       the old sentence was written for a different word.
+    - Words are matched ignoring case and spacing. A word whose English spelling
+      changed ("id card" -> "ID card") takes the new spelling and loses its
+      embedding, because the embedding prompt uses the spelling; embed_words
+      redoes it.
     - A word Gemini proposed (or a rejected one) that is now in the CSV becomes a
       verified seed word: the CSV is the reviewed list.
     - A seed word no longer in the CSV is marked rejected, not deleted: users'
@@ -46,15 +50,15 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
     - Gemini-proposed words that aren't in the CSV are left alone.
     """
     db.execute(select(func.pg_advisory_xact_lock(SEED_LOCK_ID)))
-    existing = {word.label_en: word for word in db.scalars(select(Word))}
+    existing = {normalize_label(word.label_en): word for word in db.scalars(select(Word))}
     added = updated = retired = 0
 
-    for label, entry in vocab.items():
-        word = existing.get(label)
+    for key, entry in vocab.items():
+        word = existing.get(key)
         if word is None:
             db.add(
                 Word(
-                    label_en=label,
+                    label_en=entry.label_en,
                     korean=entry.korean,
                     romanization=entry.romanization,
                     topik_level=entry.topik_level,
@@ -66,6 +70,10 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
             continue
 
         changed = False
+        if word.label_en != entry.label_en:
+            word.label_en = entry.label_en
+            word.embedding = word.embedding_model = None
+            changed = True
         vocab_fields = (entry.korean, entry.romanization, entry.topik_level)
         if (word.korean, word.romanization, word.topik_level) != vocab_fields:
             word.korean, word.romanization, word.topik_level = vocab_fields
@@ -76,9 +84,9 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
             changed = True
         updated += changed
 
-    for label, word in existing.items():
+    for key, word in existing.items():
         if (
-            label not in vocab
+            key not in vocab
             and word.source is WordSource.SEED
             and word.status is not WordStatus.REJECTED
         ):

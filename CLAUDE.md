@@ -29,6 +29,7 @@ Update these as they become real; keep them accurate.
 - Lint/format: `ruff check . && ruff format --check .`
 - Start Postgres (needed by the app and DB tests): `docker compose -f infra/docker-compose.yml up -d --wait db`
 - Test: `pytest -q` (DB tests use a separate `igeo_test` database, created and migrated automatically)
+- Recognition regression test (real model + local eval photos; needs the model service deps): `pytest -m model`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)
 - Run model service locally: `uvicorn model_service.main:app --port 8001`
 - Try the web UI locally without AWS (fake in-memory S3; photos vanish on restart), with Postgres and the model service running:

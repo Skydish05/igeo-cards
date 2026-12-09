@@ -2,9 +2,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import User, UserCard, Word, WordSource, WordStatus
+from app.models import EMBEDDING_DIM, User, UserCard, Word, WordSource, WordStatus
 from app.seed_words import SyncResult, sync_seed_words
-from app.services.cache import load_vocabulary
+from app.services.cache import load_vocabulary, normalize_label
 from app.services.card_generator import VocabEntry
 
 CUP = VocabEntry(label_en="cup", korean="컵", romanization="keop", topik_level=1)
@@ -12,7 +12,7 @@ BOTTLE = VocabEntry(label_en="bottle", korean="병", romanization="byeong", topi
 
 
 def vocab(*entries: VocabEntry) -> dict[str, VocabEntry]:
-    return {entry.label_en: entry for entry in entries}
+    return {normalize_label(entry.label_en): entry for entry in entries}
 
 
 def word(db: Session, label: str) -> Word:
@@ -120,3 +120,31 @@ def test_bundled_csv_loads_every_word(db_session: Session):
     assert result == SyncResult(added=len(bundled))
     verified = db_session.scalars(select(Word).where(Word.status == WordStatus.VERIFIED)).all()
     assert len(verified) == len(bundled)
+
+
+def test_new_spelling_renames_the_word_and_drops_its_embedding(db_session: Session):
+    # The embedding prompt uses the spelling, so the old vector no longer matches.
+    db_session.add(
+        Word(
+            label_en="id card",
+            korean="신분증",
+            romanization="sinbunjeung",
+            topik_level=2,
+            example="신분증을 보여 주세요.",
+            embedding=[1.0] + [0.0] * (EMBEDDING_DIM - 1),
+            embedding_model="test/siglip",
+        )
+    )
+    db_session.commit()
+    id_card = VocabEntry(
+        label_en="ID card", korean="신분증", romanization="sinbunjeung", topik_level=2
+    )
+
+    result = sync_seed_words(db_session, vocab(id_card))
+
+    assert result == SyncResult(updated=1)
+    renamed = word(db_session, "ID card")
+    assert (renamed.embedding, renamed.embedding_model) == (None, None)
+    # Same Korean word, so its sentence stays.
+    assert renamed.example == "신분증을 보여 주세요."
+    assert sync_seed_words(db_session, vocab(id_card)) == SyncResult()

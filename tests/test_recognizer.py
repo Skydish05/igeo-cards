@@ -1,9 +1,18 @@
+import math
 from collections.abc import Callable
 
 import httpx2
 import pytest
+from sqlalchemy.orm import Session
 
-from app.services.recognizer import Recognition, RecognitionError, Recognizer
+from app.models import EMBEDDING_DIM, Word, WordStatus
+from app.services.recognizer import (
+    Recognition,
+    RecognitionError,
+    Recognizer,
+    rank_words,
+    sigmoid,
+)
 
 OK_BODY = {
     "predictions": [{"label_en": "cup", "score": 0.91}, {"label_en": "mug", "score": 0.4}],
@@ -54,3 +63,68 @@ def raise_connect_error(request: httpx2.Request) -> httpx2.Response:
 def test_model_service_failures_raise_recognition_error(handler):
     with pytest.raises(RecognitionError):
         recognizer(handler).recognize(b"jpeg-bytes")
+
+
+# --- rank_words: the pgvector search ---
+
+MODEL = "test/siglip"
+SCALE, BIAS = 100.0, -10.0
+
+
+def unit(*weights: float) -> list[float]:
+    """A normalized EMBEDDING_DIM vector with the given leading components."""
+    vector = list(weights) + [0.0] * (EMBEDDING_DIM - len(weights))
+    norm = math.sqrt(sum(x * x for x in vector))
+    return [x / norm for x in vector]
+
+
+def add_word(db: Session, label: str, vector: list[float], **fields) -> None:
+    fields = {"embedding_model": MODEL, **fields}
+    db.add(Word(label_en=label, korean="단어", romanization="daneo", embedding=vector, **fields))
+    db.flush()
+
+
+def test_rank_words_returns_nearest_first_with_siglip_scores(db_session: Session):
+    words = {"cup": unit(1, 0), "mug": unit(1, 1), "bottle": unit(0, 1), "bowl": unit(-1, 0)}
+    for label, vector in words.items():
+        add_word(db_session, label, vector)
+    image = unit(1, 0.1)
+
+    ranked = rank_words(db_session, image, MODEL, SCALE, BIAS, k=3)
+
+    # Same formula as SigLIP itself, with cos = dot product of unit vectors.
+    expected = [
+        (label, 1 / (1 + math.exp(-(SCALE * dot(image, words[label]) + BIAS))))
+        for label in ["cup", "mug", "bottle"]
+    ]
+    assert [label for label, _ in ranked] == [label for label, _ in expected]
+    assert [score for _, score in ranked] == pytest.approx(
+        [score for _, score in expected], rel=1e-5
+    )
+
+
+def dot(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def test_rank_words_only_matches_verified_words_from_the_same_model(db_session: Session):
+    add_word(db_session, "air fryer", unit(1, 0), status=WordStatus.UNVERIFIED)
+    add_word(db_session, "fax machine", unit(1, 0), status=WordStatus.REJECTED)
+    add_word(db_session, "teapot", unit(1, 0), embedding_model="old/model")
+    add_word(db_session, "cup", unit(0, 1))
+
+    ranked = rank_words(db_session, unit(1, 0), MODEL, SCALE, BIAS)
+
+    assert [label for label, _ in ranked] == ["cup"]
+
+
+def test_rank_words_is_empty_when_no_word_has_an_embedding_for_the_model(db_session: Session):
+    db_session.add(Word(label_en="cup", korean="컵", romanization="keop"))
+    db_session.flush()
+
+    assert rank_words(db_session, unit(1, 0), MODEL, SCALE, BIAS) == []
+
+
+@pytest.mark.parametrize("x", [-1000.0, -16.8, 0.0, 3.0, 1000.0])
+def test_sigmoid_is_stable_for_large_logits(x: float):
+    assert sigmoid(x) == pytest.approx(0.5 * (1 + math.tanh(x / 2)), abs=1e-12)

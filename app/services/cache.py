@@ -19,8 +19,8 @@ class UnknownLabelError(Exception):
 
 
 def normalize_label(label: str) -> str:
-    # Lowercase and collapse whitespace so "ID card", "id card" and "id  card " are
-    # one cache row instead of three.
+    # Lowercase and collapse whitespace so "ID card", "id card" and "id  card " all
+    # find the same word. A lookup key only; words keep the CSV's spelling.
     return " ".join(label.lower().split())
 
 
@@ -28,12 +28,16 @@ def load_vocabulary(path: Path) -> Vocabulary:
     vocab: Vocabulary = {}
     with path.open(newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
-            label = normalize_label(row["label_en"])
-            # Two rows that normalize the same would make the cache key ambiguous.
-            if label in vocab:
-                raise ValueError(f"{path}: duplicate label after normalizing: {label!r}")
-            vocab[label] = VocabEntry(
-                label_en=label,
+            # The CSV's spelling is what's stored, shown, and embedded: SigLIP's
+            # tokenizer is case-sensitive, so "ID card" and "id card" are different
+            # prompts. The normalized form is only the lookup key.
+            label_en = " ".join(row["label_en"].split())
+            key = normalize_label(label_en)
+            # Two rows that normalize the same would make the lookup ambiguous.
+            if key in vocab:
+                raise ValueError(f"{path}: duplicate label after normalizing: {key!r}")
+            vocab[key] = VocabEntry(
+                label_en=label_en,
                 korean=row["korean"].strip(),
                 romanization=row["romanization"].strip(),
                 topik_level=int(row["topik_level"]),

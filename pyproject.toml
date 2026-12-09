@@ -58,3 +58,8 @@ testpaths = ["tests"]
 # model_service isn't pip-installed (it's its own container), so put the repo
 # root on sys.path for tests to import it.
 pythonpath = ["."]
+markers = [
+    "model: needs the real SigLIP model (model_service/requirements.txt) and the local eval photos",
+]
+# CI has neither, so these run only when asked for: pytest -m model
+addopts = "-m 'not model'"

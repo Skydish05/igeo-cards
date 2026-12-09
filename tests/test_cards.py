@@ -328,7 +328,7 @@ def test_db_failure_after_upload_deletes_the_photo(
     assert len(stored_keys(fakes.s3)) == 1  # only the first request's photo
 
 
-def test_vocabulary_labels_are_normalized(tmp_path: Path):
+def test_vocabulary_keeps_the_csv_spelling_under_a_normalized_key(tmp_path: Path):
     csv_file = tmp_path / "labels.csv"
     csv_file.write_text(
         "label_en,korean,romanization,topik_level\n ID  Card ,신분증,sinbunjeung,2\n",
@@ -336,7 +336,7 @@ def test_vocabulary_labels_are_normalized(tmp_path: Path):
     )
 
     assert load_vocabulary(csv_file) == {
-        "id card": VocabEntry("id card", "신분증", "sinbunjeung", 2)
+        "id card": VocabEntry("ID Card", "신분증", "sinbunjeung", 2)
     }
 
 

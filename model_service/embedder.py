@@ -1,0 +1,62 @@
+"""SigLIP 2's image tower: turns a photo into a normalized embedding.
+
+The model service only embeds images; matching against words happens in Postgres
+with pgvector (app/services/recognizer.py), where the words' text embeddings live
+(written by model_service/embed_words.py). Most of SigLIP's weights are in the
+text tower, which is never needed to serve a photo, so the server doesn't load it.
+"""
+
+import math
+from typing import Protocol
+
+from PIL import Image
+
+
+class Embedder(Protocol):
+    """What main.py and bench.py depend on, so tests can swap in a fake model."""
+
+    model_id: str
+    # SigLIP's learned temperature (already exponentiated) and bias. The API
+    # turns cosine similarity into the model's score with
+    # sigmoid(logit_scale * cos + logit_bias), so it needs both.
+    logit_scale: float
+    logit_bias: float
+
+    def embed(self, image: Image.Image) -> list[float]:
+        """The image's L2-normalized embedding."""
+        ...
+
+
+class SiglipImageEmbedder:
+    def __init__(self, model_id: str) -> None:
+        # Imported here so the API, tests and CI can import this module without
+        # installing torch (hundreds of MB).
+        import torch
+        from safetensors import safe_open
+        from transformers import AutoImageProcessor, SiglipVisionModel
+        from transformers.utils import cached_file
+
+        self._torch = torch
+        self.model_id = model_id
+        self.processor = AutoImageProcessor.from_pretrained(model_id)
+        # transformers lists the checkpoint's text weights as UNEXPECTED while
+        # loading: that's this class skipping the text half, as intended.
+        self.model = SiglipVisionModel.from_pretrained(model_id).eval()
+
+        # The scale and bias belong to the joint model, not the image tower, so
+        # SiglipVisionModel doesn't load them. Reading two numbers straight from
+        # the weights file (already downloaded above) avoids loading the text half.
+        with safe_open(cached_file(model_id, "model.safetensors"), "pt") as weights:
+            # Stored as a log, like CLIP's temperature; the model uses exp() of it.
+            self.logit_scale = math.exp(weights.get_tensor("logit_scale").item())
+            self.logit_bias = weights.get_tensor("logit_bias").item()
+
+    def embed(self, image: Image.Image) -> list[float]:
+        torch = self._torch
+        with torch.inference_mode():
+            inputs = self.processor(images=image, return_tensors="pt")
+            # pooler_output is the same embedding SiglipModel.get_image_features
+            # returns (checked: identical on the bench photos).
+            embedding = self.model(**inputs).pooler_output[0]
+            embedding = embedding / embedding.norm()
+        return embedding.tolist()
