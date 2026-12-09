@@ -1,9 +1,21 @@
+import math
+
 import pytest
 from sqlalchemy import delete, func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
-from app.models import Feedback, FeedbackReason, Photo, User, UserCard, Word, WordSource
+from app.models import (
+    EMBEDDING_DIM,
+    Feedback,
+    FeedbackReason,
+    Photo,
+    User,
+    UserCard,
+    Word,
+    WordSource,
+    WordStatus,
+)
 
 
 def make_user(session: Session, email: str = "learner@example.com") -> User:
@@ -58,12 +70,60 @@ def test_new_card_starts_in_box_1_and_is_due(db_session: Session):
     assert card.next_review_at <= db_session.scalar(select(func.now()))
 
 
-def test_word_defaults_to_hf_source_and_no_example(db_session: Session):
+def test_word_defaults_to_a_verified_seed_word_without_sentence_or_embedding(
+    db_session: Session,
+):
     word = make_word(db_session)
     db_session.refresh(word)
 
-    assert word.source is WordSource.HF
-    assert word.example is None
+    assert word.source is WordSource.SEED
+    assert word.status is WordStatus.VERIFIED
+    assert (word.example, word.example_en) == (None, None)
+    assert (word.embedding, word.embedding_model) == (None, None)
+
+
+def test_word_without_topik_level_is_allowed(db_session: Session):
+    # A Gemini-proposed word gets its level at review.
+    word = make_word(db_session, topik_level=None, source=WordSource.VLM)
+    db_session.refresh(word)
+
+    assert word.topik_level is None
+
+
+def embedding(*weights: float) -> list[float]:
+    """A unit vector with the given leading components and zeros after them."""
+    vector = list(weights) + [0.0] * (EMBEDDING_DIM - len(weights))
+    norm = math.sqrt(sum(x * x for x in vector))
+    return [x / norm for x in vector]
+
+
+def test_embedding_round_trips(db_session: Session):
+    vector = embedding(0.6, 0.8)
+    word = make_word(db_session, embedding=vector, embedding_model="test-model")
+    db_session.expire(word)
+
+    assert list(word.embedding) == pytest.approx(vector)
+    assert word.embedding_model == "test-model"
+
+
+def test_nearest_words_come_back_in_cosine_distance_order(db_session: Session):
+    # The recognition query in miniature: closest embedding first.
+    make_word(db_session, "bottle", korean="병", romanization="byeong", embedding=embedding(0, 1))
+    make_word(db_session, "cup", embedding=embedding(1, 0))
+    make_word(db_session, "mug", korean="머그", romanization="meogeu", embedding=embedding(1, 0.5))
+    query = embedding(1, 0.1)
+
+    nearest = db_session.scalars(
+        select(Word.label_en).order_by(Word.embedding.cosine_distance(query)).limit(2)
+    ).all()
+
+    assert nearest == ["cup", "mug"]
+
+
+def test_embedding_of_the_wrong_size_is_rejected(db_session: Session):
+    # Vectors from two models must never mix in one column.
+    with pytest.raises(StatementError, match=f"expected {EMBEDDING_DIM} dimensions"):
+        make_word(db_session, embedding=[1.0, 0.0, 0.0])
 
 
 def test_enum_columns_store_the_value_not_the_member_name(db_session: Session):
@@ -135,12 +195,25 @@ def test_unknown_feedback_reason_is_rejected_by_the_database(db_session: Session
         )
 
 
-def test_unknown_word_source_is_rejected_by_the_database(db_session: Session):
+# "hf" was the old name for "seed"; the migration renamed it, so it's invalid now.
+@pytest.mark.parametrize("source", ["gpt", "hf"])
+def test_unknown_word_source_is_rejected_by_the_database(db_session: Session, source: str):
     with pytest.raises(IntegrityError, match="ck_words_word_source"):
         db_session.execute(
             text(
                 "INSERT INTO words (label_en, korean, romanization, topik_level, source) "
-                "VALUES ('cup', '컵', 'keop', 1, 'gpt')"
+                "VALUES ('cup', '컵', 'keop', 1, :source)"
+            ),
+            {"source": source},
+        )
+
+
+def test_unknown_word_status_is_rejected_by_the_database(db_session: Session):
+    with pytest.raises(IntegrityError, match="ck_words_word_status"):
+        db_session.execute(
+            text(
+                "INSERT INTO words (label_en, korean, romanization, status) "
+                "VALUES ('cup', '컵', 'keop', 'pending')"
             )
         )
 

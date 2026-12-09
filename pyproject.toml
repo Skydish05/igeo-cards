@@ -18,6 +18,8 @@ dependencies = [
     "alembic>=1.13",
     # psycopg 3: the maintained successor to psycopg2; [binary] bundles libpq.
     "psycopg[binary]>=3.2",
+    # SQLAlchemy column type and distance operators for Postgres' pgvector extension.
+    "pgvector>=0.3",
     "argon2-cffi>=23.1",
     "pyjwt>=2.9",
     "email-validator>=2.2",  # backs Pydantic's EmailStr

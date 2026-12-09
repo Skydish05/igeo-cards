@@ -219,7 +219,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 1: recognition on pgvector**
 
-- [ ] Postgres image to `pgvector/pgvector:pg17`; migration for the extension and the `words` columns (`embedding`, `embedding_model`, `status`, source values, `example_en`, nullable `topik_level`)
+- [x] Postgres image to `pgvector/pgvector:pg17`; migration for the extension and the `words` columns (`embedding`, `embedding_model`, `status`, source values, `example_en`, nullable `topik_level`)
 - [ ] Model service: `POST /embed/image` that loads only the image tower; `embed_words` job; remove `/classify`
 - [ ] API recognizer: embedding + pgvector query + sigmoid score; regression test against the old top-3
 - [ ] Re-run the benchmark; save the before/after memory and latency

@@ -5,9 +5,11 @@ name: igeo-cards
 
 services:
   db:
+    # The official Postgres 17 image plus the pgvector extension (word embeddings
+    # for recognition live next to the words, so no separate vector database).
     # Pinned major version: Postgres 18 changed the image's data-dir layout,
     # and a surprise major upgrade would make the existing volume unreadable.
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     environment:
       # Local-only defaults so `docker compose up` works without a .env; the
       # real server sets its own values through the environment.

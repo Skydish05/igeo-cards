@@ -79,7 +79,7 @@ def get_or_create_word(db: Session, vocab: Vocabulary, label_en: str, llm: LLMCl
         "romanization": entry.romanization,
         "topik_level": entry.topik_level,
         "example": card.example,
-        "source": WordSource.HF,
+        "source": WordSource.SEED,
     }
     # An upsert instead of a plain INSERT: two users photographing a new object at
     # once both generate, and the second write must update, not crash on the

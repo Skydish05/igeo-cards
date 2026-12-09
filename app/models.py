@@ -4,6 +4,7 @@
 import enum
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -18,6 +19,11 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+# SigLIP 2 base embeds images and text into 768 dimensions (text_config.projection_size
+# and vision_config.hidden_size in the model config). A different model means a new
+# migration, because pgvector columns have a fixed size.
+EMBEDDING_DIM = 768
 
 # Deterministic constraint names. Without them Postgres invents names, and a later
 # Alembic migration can't reliably drop or alter a constraint it can't name.
@@ -55,8 +61,17 @@ def str_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
 
 
 class WordSource(enum.StrEnum):
-    HF = "hf"  # zero-shot model picked it from labels_ko.csv
-    VLM = "vlm"  # hosted vision-language fallback named it
+    SEED = "seed"  # loaded from the hand-checked labels_ko.csv
+    VLM = "vlm"  # proposed by the Gemini vision fallback for an object not in the list
+
+
+class WordStatus(enum.StrEnum):
+    # Only verified words are matched by the fast path and shown without a badge.
+    VERIFIED = "verified"
+    # Proposed by Gemini, usable right away, but shown as unverified until reviewed.
+    UNVERIFIED = "unverified"
+    # Kept rather than deleted, so the same junk proposal isn't inserted again.
+    REJECTED = "rejected"
 
 
 class FeedbackReason(enum.StrEnum):
@@ -78,11 +93,12 @@ class User(Base):
 
 
 class Word(Base):
-    """The card cache: one row per object label, shared by all users.
+    """The vocabulary and card cache: one row per object label, shared by all users.
 
-    Vocabulary fields (korean, romanization, topik_level) come from labels_ko.csv;
-    only `example` is LLM-written. `example` is nullable so a vocabulary row can
-    exist before its sentence is generated (or after a Korean-word fix voids it).
+    Vocabulary fields (korean, romanization, topik_level) come from labels_ko.csv
+    (source=seed) or from a reviewed Gemini proposal (source=vlm); the sentence
+    generator only writes `example` and `example_en`. Those are nullable so a word
+    can exist before its sentence is generated (or after a Korean-word fix voids it).
     """
 
     __tablename__ = "words"
@@ -97,12 +113,27 @@ class Word(Base):
     label_en: Mapped[str] = mapped_column(String(100), unique=True)
     korean: Mapped[str] = mapped_column(String(100))
     romanization: Mapped[str] = mapped_column(String(100))
-    topik_level: Mapped[int] = mapped_column(SmallInteger)
+    # Nullable: a word Gemini proposes gets its level from the admin at review.
+    # NULL passes the CHECK below, so seeded words still can't hold 0 or 7.
+    topik_level: Mapped[int | None] = mapped_column(SmallInteger)
     example: Mapped[str | None] = mapped_column(Text)
+    # English translation of `example`, hidden on the card until tapped.
+    example_en: Mapped[str | None] = mapped_column(Text)
     audio_url: Mapped[str | None] = mapped_column(String(1024))
     source: Mapped[WordSource] = mapped_column(
-        str_enum(WordSource, "word_source"), server_default=WordSource.HF.value
+        str_enum(WordSource, "word_source"), server_default=WordSource.SEED.value
     )
+    status: Mapped[WordStatus] = mapped_column(
+        str_enum(WordStatus, "word_status"), server_default=WordStatus.VERIFIED.value
+    )
+    # SigLIP 2 text embedding of the label's prompt, written by the embed_words job.
+    # NULL until the job runs, so a word is usable for cards before it's matchable.
+    # No vector index yet: an exact scan over a few thousand rows is fast enough,
+    # and an approximate (HNSW) index would change results the eval measured.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # The model id that produced `embedding`. Recognition only compares rows from
+    # the current model, and changing the model makes the job re-embed everything.
+    embedding_model: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = created_at_column()
 
 

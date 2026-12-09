@@ -1,16 +1,52 @@
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine, inspect, text
 
 from app.models import Base
 from tests.conftest import TEST_DATABASE_URL, alembic_config
 
 TABLES = {"users", "words", "photos", "user_cards", "feedback"}
+# The revision before pgvector, where words.source was still 'hf'.
+BEFORE_PGVECTOR = "6fa27512c2d6"
 
 
 def test_upgrade_head_creates_all_tables(db_engine: Engine):
     assert TABLES <= set(inspect(db_engine).get_table_names())
+
+
+def test_upgrade_head_installs_pgvector(db_engine: Engine):
+    with db_engine.connect() as conn:
+        installed = conn.scalar(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
+
+    assert installed == 1
+
+
+def test_pgvector_upgrade_keeps_existing_words_as_verified_seed_words(db_engine: Engine):
+    # Words cached before the upgrade must survive it as normal vocabulary rows.
+    config = alembic_config(TEST_DATABASE_URL)
+    command.downgrade(config, BEFORE_PGVECTOR)
+    try:
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO words (label_en, korean, romanization, topik_level, source) "
+                    "VALUES ('cup', '컵', 'keop', 1, 'hf')"
+                )
+            )
+        command.upgrade(config, "head")
+
+        with db_engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT source, status, embedding FROM words WHERE label_en = 'cup'")
+            ).one()
+        assert tuple(row) == ("seed", "verified", None)
+    finally:
+        # Committed outside the per-test rollback, so clean up by hand and leave
+        # the schema at head for the tests that run after this one.
+        command.upgrade(config, "head")
+        with db_engine.begin() as conn:
+            conn.execute(text("DELETE FROM words WHERE label_en = 'cup'"))
 
 
 def test_models_match_migrations(db_engine: Engine):
