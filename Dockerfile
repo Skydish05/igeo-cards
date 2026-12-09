@@ -44,8 +44,9 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
 
-# Migrate on startup: one API instance, and Alembic upgrades are idempotent, so
-# a fresh database (local, CI, EC2) gets its schema with no manual step. With
-# several replicas this should become a separate one-off step to avoid races.
+# Migrate and sync labels_ko.csv into `words` on startup: one API instance, and
+# both steps are idempotent, so a fresh database (local, CI, EC2) gets its schema
+# and vocabulary with no manual step, and a deploy with a fixed CSV applies it.
+# With several replicas this should become a separate one-off step to avoid races.
 # `exec` makes uvicorn PID 1 so it receives SIGTERM and shuts down cleanly.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic upgrade head && python -m app.seed_words && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

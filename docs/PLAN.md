@@ -220,8 +220,8 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 **Phase 1: recognition on pgvector**
 
 - [x] Postgres image to `pgvector/pgvector:pg17`; migration for the extension and the `words` columns (`embedding`, `embedding_model`, `status`, source values, `example_en`, nullable `topik_level`)
-- [ ] Model service: `POST /embed/image` that loads only the image tower; `embed_words` job; remove `/classify`
-- [ ] API recognizer: embedding + pgvector query + sigmoid score; regression test against the old top-3
+- [ ] Words in Postgres: `python -m app.seed_words` syncs `labels_ko.csv` into `words` on every API start; `embed_words` job (text tower only) fills missing or outdated embeddings; save the `/classify` top-3 baseline
+- [ ] Switch-over in one step, so recognition never breaks: model service `POST /embed/image` (image tower only) replaces `/classify`; API recognizer: embedding + pgvector query + sigmoid score; regression test against the saved top-3
 - [ ] Re-run the benchmark; save the before/after memory and latency
 
 **Phase 2: first deploy**
