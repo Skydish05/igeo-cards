@@ -41,6 +41,7 @@ Update these as they become real; keep them accurate.
 - Run locally with Docker (Postgres, model service, API on 127.0.0.1:8000): `docker compose -f infra/docker-compose.yml up --build`
 - Migrate: `alembic upgrade head`
 - Sync `labels_ko.csv` into the `words` table (the Docker image does this on start): `python -m app.seed_words`
+- Embed verified words that have no embedding yet (run after the sync above): `python -m model_service.embed_words`, or in Docker `docker compose -f infra/docker-compose.yml run --rm embed_words`
 - New migration after a model change: `alembic revision --autogenerate -m "..."`, then review the file by hand
 - Eval (not yet available): `python eval/run_eval.py`
 

@@ -29,7 +29,8 @@ RUN useradd --create-home --uid 10001 app \
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
-COPY model_service/__init__.py model_service/main.py model_service/classifier.py model_service/labels_ko.csv ./model_service/
+COPY model_service/__init__.py model_service/main.py model_service/classifier.py \
+     model_service/embed_words.py model_service/labels_ko.csv ./model_service/
 
 USER app
 # Weights live in a volume, not the image: the image stays small and rebuilds

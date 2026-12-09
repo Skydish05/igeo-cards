@@ -41,6 +41,24 @@ services:
     # No published port: only the API talks to the model (PLAN.md architecture).
     # Healthcheck comes from the Dockerfile.
 
+  # One-off job, not a server: `docker compose -f infra/docker-compose.yml run --rm embed_words`.
+  # The `jobs` profile keeps `docker compose up` from starting it.
+  embed_words:
+    profiles: ["jobs"]
+    build:
+      context: ..
+      dockerfile: model_service/Dockerfile
+    command: ["python", "-m", "model_service.embed_words"]
+    environment:
+      # Only the database; like the model service, no JWT secret or Gemini key.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-igeo}:${POSTGRES_PASSWORD:-igeo}@db:5432/${POSTGRES_DB:-igeo}
+    volumes:
+      # Shares the model service's cached weights instead of downloading them again.
+      - hf_cache:/hf_cache
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build:
       context: ..
