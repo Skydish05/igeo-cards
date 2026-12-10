@@ -36,6 +36,8 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: production
+      # Reported by /health; the deploy smoke test checks it.
+      GIT_SHA: ${IMAGE_TAG:?}
       DATABASE_URL: postgresql+psycopg://igeo:${POSTGRES_PASSWORD:?}@db:5432/igeo
       MODEL_SERVICE_URL: http://model_service:8001
       JWT_SECRET: ${JWT_SECRET:?}

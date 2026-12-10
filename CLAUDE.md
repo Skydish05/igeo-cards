@@ -31,13 +31,14 @@ Update these as they become real; keep them accurate.
 - Test: `pytest -q` (DB tests use a separate `igeo_test` database, created and migrated automatically)
 - Secret scan, the same check CI runs (scans the git history; `.env` is git-ignored, so not scanned): `docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner`
 - Lint the GitHub workflows: `docker run --rm -v "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12`
-- CI (`.github/workflows/ci.yml`) runs lint, tests, both image builds, the secret scan and `terraform fmt -check` / `validate` on every push to `main` and every pull request
+- CI (`.github/workflows/ci.yml`) runs lint, tests, both image builds, the secret scan and `terraform fmt -check` / `validate` on every push to `main` and every pull request, then deploys pushes to `main`
 - AWS sign-in (Builder ID, short-lived credentials; see `docs/AWS_SETUP.md`): `aws login --profile igeo` (the Igeo Cards account, where everything is built) or `--profile igeo-mgmt` (the org's management account, read-only use)
 - Terraform, in `infra/terraform/` (state in S3; `terraform.tfvars` is git-ignored, copy `terraform.tfvars.example`; the provider refuses any account but Igeo Cards):
   `AWS_PROFILE=igeo terraform -chdir=infra/terraform init`, then `plan -out=x.tfplan`, read it, then `apply x.tfplan`.
   Format and check like CI: `terraform -chdir=infra/terraform fmt -check -recursive && terraform -chdir=infra/terraform validate`
 - Shell on the server (no SSH): `aws ssm start-session --profile igeo --target $(terraform -chdir=infra/terraform output -raw instance_id)` (needs the Session Manager plugin for the AWS CLI)
-- Deploy a pushed commit (images must already be in ECR; first deploy and certificate steps in `docs/DEPLOY.md`):
+- Deploy: automatic on every push to `main` once CI passes (`.github/workflows/deploy.yml`, called by `ci.yml`). Roll back: `gh workflow run deploy.yml --repo Skydish05/igeo-cards --ref main -f sha=<full sha>`
+- Deploy by hand, if the workflow can't run (images must already be in ECR; first deploy and certificate steps in `docs/DEPLOY.md`):
   `aws ssm send-command --profile igeo --instance-ids <instance_id> --document-name AWS-RunShellScript --parameters 'commands=["bash /opt/igeo-cards/repo/infra/server/deploy.sh <sha>"]'`
 - Check the server scripts: `docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 infra/server/*.sh`
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`

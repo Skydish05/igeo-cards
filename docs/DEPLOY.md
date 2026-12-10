@@ -1,6 +1,8 @@
 # Deploying Igeo Cards
 
-How the production stack gets onto the server. After the first time, `deploy.yml` (next checklist item) does steps 2 and 5 on every push to `main`; the rest is once per server.
+How the production stack gets onto the server.
+
+**Day to day:** every push to `main` deploys itself. CI's last job calls `.github/workflows/deploy.yml` once lint, tests, image builds, the secret scan and the Terraform checks pass. It signs in to AWS through OIDC, builds and pushes both images (step 2), runs `deploy.sh` through SSM (step 5), and fails unless `https://igeocards.com/health` reports the deployed SHA as its `version`. The rest of this page is once per server, or for when the workflow can't run.
 
 What runs where:
 - `infra/docker-compose.prod.yml`: Nginx, the API, the model service, Postgres, and the `embed_words` job, all on the one EC2 instance. Only Nginx publishes ports.
@@ -87,6 +89,21 @@ aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name A
 
 Ubuntu's `certbot.timer` renews twice a day when the certificate is near expiry, and the deploy hook from `bootstrap.sh` reloads Nginx.
 
+## GitHub setup (once)
+
+`deploy.yml` needs one secret and one variable on the repository. The account ID is a secret only so GitHub masks it in this public repository's logs (the role ARN and the registry host contain it); it is not a credential.
+
+```bash
+aws sts get-caller-identity --profile igeo --query Account --output text | gh secret set AWS_ACCOUNT_ID --repo Skydish05/igeo-cards
+gh variable set DEPLOY_INSTANCE_ID --repo Skydish05/igeo-cards --body "$(terraform -chdir=infra/terraform output -raw instance_id)"
+```
+
 ## Rollback
 
-Step 5 with an older SHA. Its images are still in ECR (the last 5 are kept). This only works when migrations are backward compatible (docs/ARCHITECTURE.md, 3.5).
+Run the Deploy workflow by hand with an older commit on `main`; its images are still in ECR (the last 5 are kept), so it skips the build:
+
+```bash
+gh workflow run deploy.yml --repo Skydish05/igeo-cards --ref main -f sha=<full sha>
+```
+
+Or step 5 above with that SHA. This only works when migrations are backward compatible (docs/ARCHITECTURE.md, 3.5), and only for commits whose `/health` reports a version (from `feat: deploy.yml` on); the smoke test fails for older ones even if the deploy itself worked.

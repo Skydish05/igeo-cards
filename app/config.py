@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: str = "development"
+    # The commit this build runs, reported by /health. The deploy workflow's
+    # smoke test compares it with the SHA it just deployed, which proves the new
+    # code is serving rather than the old containers still answering.
+    git_sha: str = "dev"
     # Default matches infra/docker-compose.yml's local-only credentials, so
     # uvicorn works without a .env; the server sets DATABASE_URL.
     database_url: str = "postgresql+psycopg://igeo:igeo@localhost:5432/igeo"

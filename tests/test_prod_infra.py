@@ -68,3 +68,8 @@ def test_nginx_redirects_http_to_https():
     http_block = NGINX.split("listen 80;", 1)[1].split("\n}\n", 1)[0]
     assert "return 301 https://" in http_block
     assert "proxy_pass" not in http_block
+
+
+def test_api_reports_the_image_tag_as_its_version():
+    # The deploy smoke test compares /health's version with the deployed SHA.
+    assert SERVICES["api"]["environment"]["GIT_SHA"] == "${IMAGE_TAG:?}"

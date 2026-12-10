@@ -1,0 +1,154 @@
+# Deploys one commit to the EC2 instance (docs/DEPLOY.md, ARCHITECTURE.md 3.5).
+# - Called by ci.yml as its last job, after every check passed on a push to main.
+# - Run by hand ("Run workflow" on main) with an older SHA to roll back.
+# AWS access is through GitHub OIDC: the igeo-cards-deploy role trusts only
+# this repository's main branch, and no AWS key is stored anywhere.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA on main to deploy (images are built if missing)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  # The OIDC token that AWS exchanges for the deploy role's credentials.
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy to igeocards.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # One deploy at a time, never cancelled halfway: the script on the server
+    # would keep running while GitHub showed the deploy as cancelled.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      # Through env, never pasted into a script as ${{ }}: a crafted input
+      # can't become shell code.
+      SHA: ${{ inputs.sha }}
+      AWS_REGION: ap-northeast-2
+      INSTANCE_ID: ${{ vars.DEPLOY_INSTANCE_ID }}
+      # The account ID is a secret only so GitHub masks it in this public
+      # repository's logs; the registry host contains it.
+      REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.ap-northeast-2.amazonaws.com
+    steps:
+      - name: Check the SHA
+        run: |
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, for the check below.
+          fetch-depth: 0
+
+      # Only code that reached main is deployed, so a hand-run deploy can't
+      # ship a pull request's code around review and CI.
+      - name: Check the commit is on main
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main
+          git checkout --quiet --detach "$SHA"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/igeo-cards-deploy
+          aws-region: ap-northeast-2
+          mask-aws-account-id: true
+
+      - name: Log in to ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+
+      # ECR tags are immutable: a rollback finds its images already there.
+      - name: Find images to build
+        id: missing
+        run: |
+          for image in api model; do
+            if aws ecr describe-images --repository-name "igeo-cards/$image" \
+                --image-ids "imageTag=$SHA" > /dev/null 2>&1; then
+              echo "$image=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$image=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push the API image
+        if: steps.missing.outputs.api == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/igeo-cards/api:${{ env.SHA }}
+          # CI's job just built the same layers into this cache.
+          cache-from: type=gha,scope=api
+          # No attestation manifests: ECR would list them as extra untagged
+          # images, which count against the keep-the-last-5 lifecycle rule.
+          provenance: false
+          sbom: false
+
+      - name: Build and push the model image
+        if: steps.missing.outputs.model == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: model_service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/igeo-cards/model:${{ env.SHA }}
+          cache-from: type=gha,scope=model
+          provenance: false
+          sbom: false
+
+      # The same script as the first deploy by hand (infra/server/deploy.sh),
+      # run through SSM: no SSH port, no key.
+      - name: Run deploy.sh on the server
+        run: |
+          params=$(jq -cn --arg sha "$SHA" \
+            '{commands: ["bash /opt/igeo-cards/repo/infra/server/deploy.sh \($sha)"], executionTimeout: ["1800"]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "deploy $SHA" \
+            --parameters "$params" --query Command.CommandId --output text)
+          status=Pending
+          for _ in $(seq 1 380); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success|Failed|TimedOut|Cancelled) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -n 60
+          echo "SSM status: $status"
+          [ "$status" = Success ]
+
+      # From outside, the way a phone reaches the site: DNS, TLS, Nginx, API.
+      # The version must be this SHA, or the old release is still serving.
+      - name: Smoke test /health
+        run: |
+          for _ in $(seq 1 10); do
+            version=$(curl -fsS https://igeocards.com/health | jq -r .version) || version=
+            if [ "$version" = "$SHA" ]; then
+              echo "igeocards.com is serving $SHA"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::/health reports '$version', expected $SHA"
+          exit 1

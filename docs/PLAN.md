@@ -232,7 +232,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [x] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert; add `terraform fmt -check` and `terraform validate` to `ci.yml`
 - [x] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
 - [ ] Single-box hardening: memory limits, swap, log rotation, alarms, health check
-- [ ] `deploy.yml` with the `/health` smoke test
+- [x] `deploy.yml` with the `/health` smoke test
 - [ ] Test the camera upload from your phone over HTTPS
 
 **Phase 3: Gemini fallback and a growing vocabulary**

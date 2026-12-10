@@ -42,13 +42,15 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"]
   }
 
-  # Push to the two app repositories, nothing else.
+  # Push to the two app repositories, nothing else. DescribeImages lets
+  # deploy.yml skip the build when the SHA's image is already there (a rollback).
   statement {
     sid = "EcrPush"
     actions = [
       "ecr:BatchCheckLayerAvailability",
       "ecr:BatchGetImage",
       "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages",
       "ecr:GetDownloadUrlForLayer",
       "ecr:InitiateLayerUpload",
       "ecr:PutImage",

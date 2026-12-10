@@ -14,7 +14,7 @@ def create_app() -> FastAPI:
     def health() -> dict[str, str]:
         # Liveness only: no DB or model calls, so the load balancer and the
         # post-deploy smoke test don't fail because a dependency is slow.
-        return {"status": "ok"}
+        return {"status": "ok", "version": settings.git_sha}
 
     app.include_router(auth.router)
     app.include_router(cards.router)

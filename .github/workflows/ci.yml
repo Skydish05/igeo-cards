@@ -1,5 +1,6 @@
-# Runs on every push to main and every pull request. No AWS access: building
-# and pushing to ECR is deploy.yml's job, with its own OIDC role.
+# Runs on every push to main and every pull request. The checks have no AWS
+# access; on a push to main the last job calls deploy.yml, which has its own
+# OIDC role, and only after every check passed.
 name: CI
 
 on:
@@ -11,10 +12,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch or PR makes the older run pointless.
+# A newer push to the same PR makes the older run pointless. Not on main: a
+# run there may be deploying, and cancelling it would leave the server's
+# deploy script running while GitHub showed it cancelled.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Third-party actions are pinned to a commit, not a tag: a tag can be moved to
 # other code (as in the 2025 tj-actions/changed-files compromise), a commit
@@ -128,3 +131,17 @@ jobs:
           persist-credentials: false
       # --redact keeps any found secret out of the public CI log.
       - run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact --no-banner -v
+
+  deploy:
+    name: Deploy
+    needs: [test, images, terraform, secrets]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Only this job may get an OIDC token; the checks above stay read-only.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}

@@ -102,8 +102,9 @@ As built: `GET /review/next` picks the earliest due card using the index on `(us
 
 1. A push to `main` runs CI (Ruff, pytest against `pgvector/pgvector:pg17`, image builds, gitleaks, `terraform validate`).
 2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command that runs `infra/server/deploy.sh <sha>` on the instance: check out that commit (compose file and Nginx config), write the env file from Parameter Store, pull, `docker compose up -d --wait` (the API runs `alembic upgrade head` on start), `embed_words`, `docker image prune`, and a `/health` check through Nginx. The first deploy ran the same script by hand ([DEPLOY.md](DEPLOY.md)).
-3. A smoke test calls `https://<domain>/health`; the workflow fails if it doesn't answer.
-4. **Rollback:** run the same workflow by hand with an older SHA. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
+3. A smoke test calls `https://igeocards.com/health` from GitHub's runner and fails the workflow unless the reported `version` is the deployed SHA. Liveness alone would pass while the old release kept serving.
+   The deploy is CI's last job (`needs` every check, pushes to `main` only), not a separate `workflow_run` workflow: `workflow_run` runs with the default branch's context even when the CI run came from a fork's pull request, which would bring untrusted code next to the deploy role. Deploys never cancel each other halfway (one `deploy` concurrency group), and CI only cancels superseded runs on pull requests.
+4. **Rollback:** run the Deploy workflow by hand (`workflow_dispatch`) with an older SHA on `main`; its images are still in ECR, so nothing is rebuilt. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
 
 ## 4. Data and storage
 
