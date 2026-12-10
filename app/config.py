@@ -32,9 +32,13 @@ class Settings(BaseSettings):
     # score around 0.00003. 0.001 separates those 10 photos; it is a placeholder
     # until the "tune the confidence threshold" eval item measures it properly.
     recognition_min_score: float = Field(default=0.001, ge=0, le=1)
-    # The same file the model service classifies over, so every label it can
-    # return has a curated Korean word here (rule 1: vocabulary comes from the CSV).
+    # The hand-checked seed vocabulary; `python -m app.seed_words` copies it into
+    # the words table, and card generation reads the vocabulary fields from it.
     vocab_path: Path = REPO_ROOT / "model_service" / "labels_ko.csv"
+
+    # Photos per user per Seoul day. Each one costs model-service CPU and S3
+    # space; users.daily_quota overrides it for one user.
+    user_daily_uploads: int = Field(default=30, ge=1)
 
     # Required like the JWT secret: a wrong or missing bucket should stop the app
     # at startup, not fail a user's first upload. AWS credentials are not config:

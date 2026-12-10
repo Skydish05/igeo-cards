@@ -57,7 +57,8 @@ def test_new_user_gets_database_defaults(db_session: Session):
     user = make_user(db_session)
     db_session.refresh(user)
 
-    assert user.daily_quota == 20
+    # No override: the user gets USER_DAILY_UPLOADS.
+    assert user.daily_quota is None
     assert user.created_at.tzinfo is not None
 
 
@@ -298,3 +299,9 @@ def test_unknown_llm_purpose_is_rejected_by_the_database(db_session: Session):
                 "VALUES ('poetry', 'gemini-test', 1, true)"
             )
         )
+
+
+def test_negative_daily_quota_is_rejected_by_the_database(db_session: Session):
+    with pytest.raises(IntegrityError, match="ck_users_daily_quota_nonnegative"):
+        make_user(db_session).daily_quota = -1
+        db_session.flush()

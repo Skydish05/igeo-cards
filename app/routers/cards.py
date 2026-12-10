@@ -26,6 +26,7 @@ from app.services.cache import (
 )
 from app.services.card_generator import CardGenerationError, LLMClient, LLMError
 from app.services.images import MAX_UPLOAD_BYTES, ImageError, prepare_upload
+from app.services.limits import seconds_until_reset, upload_limit, uploads_today
 from app.services.recognizer import Recognition, RecognitionError, Recognizer
 from app.services.storage import PhotoStorage, StorageError
 from app.templating import templates, wants_html
@@ -153,6 +154,7 @@ def _word_or_http_error(
         201: {"description": "New card (an HTML fragment when sent with HX-Request: true)"},
         400: {"description": "Not a JPEG, PNG or WebP image"},
         413: {"description": "File larger than 5 MB"},
+        429: {"description": "Daily photo limit reached; Retry-After says when it resets"},
         422: {
             "model": UnrecognizedOut,
             "description": "Top score below RECOGNITION_MIN_SCORE: no card; pick a word "
@@ -172,7 +174,18 @@ def create_card_from_photo(
     storage: Annotated[PhotoStorage, Depends(get_storage)],
     vocab: Annotated[Vocabulary, Depends(get_vocabulary)],
     llm: Annotated[LLMClient, Depends(get_llm)],
+    now: Now,
 ) -> CardOut | Response:
+    # First, before reading the file: a user over the limit costs one COUNT query.
+    # Photos the model couldn't recognize count too: they used the model and S3.
+    limit = upload_limit(user, settings)
+    if uploads_today(db, user.id, now) >= limit:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"You've used all {limit} photos for today. The limit resets at midnight Korea time.",
+            headers={"Retry-After": str(seconds_until_reset(now))},
+        )
+
     # Read one byte past the limit: enough to know the file is too big without
     # holding more of it. (Nginx's client_max_body_size will be the hard cap;
     # Starlette has already spooled the upload by the time this runs.)

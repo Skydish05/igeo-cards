@@ -301,6 +301,68 @@ def test_upstream_failures_return_502_and_store_nothing(
     assert count(db_session, Photo) == count(db_session, UserCard) == count(db_session, Word) == 0
 
 
+# --- Daily upload limit (USER_DAILY_UPLOADS, users.daily_quota) ---
+
+
+def limit_uploads(client: TestClient, per_day: int) -> None:
+    settings = get_settings().model_copy(update={"user_daily_uploads": per_day})
+    client.app.dependency_overrides[get_settings] = lambda: settings
+
+
+def test_upload_over_the_daily_limit_gets_429_with_retry_after(
+    client: TestClient, fakes: SimpleNamespace
+):
+    limit_uploads(client, 2)
+    headers = auth_headers(client)
+
+    statuses = [upload(client, headers).status_code for _ in range(3)]
+
+    assert statuses == [201, 200, 429]
+    response = upload(client, headers)
+    assert response.status_code == 429
+    assert response.json()["detail"].startswith("You've used all 2 photos for today.")
+    assert 1 <= int(response.headers["Retry-After"]) <= 24 * 3600
+    # Refused before any work: the model saw only the two allowed photos.
+    assert len(fakes.recognizer.seen) == 2
+
+
+def test_the_limit_is_per_user(client: TestClient, fakes: SimpleNamespace):
+    limit_uploads(client, 1)
+
+    assert upload(client, auth_headers(client, "a@example.com")).status_code == 201
+    assert upload(client, auth_headers(client, "b@example.com")).status_code == 201
+
+
+def test_a_users_own_quota_overrides_the_setting(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    limit_uploads(client, 30)
+    headers = auth_headers(client)
+    db_session.scalars(select(User)).one().daily_quota = 1
+    db_session.flush()
+
+    assert upload(client, headers).status_code == 201
+    assert upload(client, headers).status_code == 429
+
+
+def test_unrecognized_photos_count_but_labeling_one_does_not(
+    client: TestClient, fakes: SimpleNamespace
+):
+    limit_uploads(client, 1)
+    headers = auth_headers(client)
+    fakes.recognizer.confidence = 0.00003  # an off-list object
+
+    unrecognized = upload(client, headers)
+    labeled = client.post(
+        f"/photos/{unrecognized.json()['photo_id']}/label",
+        json={"label_en": "cup"},
+        headers=headers,
+    )
+
+    assert (unrecognized.status_code, labeled.status_code) == (422, 201)
+    assert upload(client, headers).status_code == 429
+
+
 # --- llm_calls: every Gemini request is recorded (CLAUDE.md rule 10) ---
 
 

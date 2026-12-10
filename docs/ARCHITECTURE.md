@@ -130,7 +130,7 @@ Limits come in layers. Each layer protects something different, and each fails s
 | Nginx, per IP | `/auth/*`: 10 requests/min, burst 5 | Password guessing, signup spam | 429 from Nginx |
 | Nginx, per IP | `/cards/from-photo`: 20 requests/min | CPU on the model service | 429 from Nginx |
 | Nginx | `client_max_body_size 6m` | Memory, disk | 413. Nginx's default is 1 MB, which would reject ordinary phone photos. |
-| API, per user | 30 uploads per KST day (`users.daily_quota`, admin can raise it per user) | Model-service CPU, S3 | 429 with `Retry-After` set to KST midnight |
+| API, per user | 30 uploads per KST day (`USER_DAILY_UPLOADS`; `users.daily_quota` overrides it for one user) | Model-service CPU, S3 | 429 with `Retry-After` set to KST midnight. Checked before the file is read; photos the model couldn't recognize count, picking a word for one doesn't |
 | API, per user | 10 Gemini fallbacks per KST day (`USER_DAILY_FALLBACKS`) | Gemini cost from one account | The fast path still works; low scores get the picker with a "smart recognition is used up for today" note |
 | API, global | 500 Gemini calls per KST day (`GEMINI_DAILY_CAP`), counted from `llm_calls` | The total Gemini bill, even with many fake accounts | Fallback turns into the picker; sentences wait until the next day |
 | Kill switches | `REGISTRATION_OPEN`, `GEMINI_ENABLED` env flags | Stopping abuse in one redeploy | New signups refused / no Gemini calls at all |

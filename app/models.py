@@ -87,13 +87,15 @@ class FeedbackReason(enum.StrEnum):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("daily_quota >= 0", name="daily_quota_nonnegative"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 320 = the longest valid email address (64 local + @ + 255 domain).
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    # Placeholder default; the rate-limit item decides the real number.
-    daily_quota: Mapped[int] = mapped_column(server_default="20")
+    # Per-user override of USER_DAILY_UPLOADS; NULL means "use the setting", so
+    # changing the default is a config change, not a data migration.
+    daily_quota: Mapped[int | None]
     created_at: Mapped[datetime] = created_at_column()
 
 
