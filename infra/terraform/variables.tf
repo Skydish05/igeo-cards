@@ -32,10 +32,14 @@ variable "domain" {
   default     = "igeocards.com"
 }
 
-variable "github_repo" {
-  description = "owner/name of the only repository allowed to assume the deploy role"
+variable "github_oidc_subject_prefix" {
+  description = "The repository part of GitHub's OIDC sub claim; only this repository may assume the deploy role."
   type        = string
-  default     = "Skydish05/igeo-cards"
+  # GitHub's immutable subject format (owner@owner_id/repo@repo_id), which this
+  # repository uses: the numeric IDs are never reused, so a deleted or renamed
+  # repository recreated under the same name can't take over the role.
+  # Read it with: gh api repos/Skydish05/igeo-cards/actions/oidc/customization/sub
+  default = "repo:Skydish05@166735627/igeo-cards@1436424573"
 }
 
 variable "monthly_budget_usd" {
