@@ -56,7 +56,7 @@ The Builder ID opens every account, so it gets MFA first.
 The Free plan can't register domains and closes the account after 6 months. **Upgrading is one-way.**
 
 - [x] settings.aws.com → **Billing** → **Upgrade** → **Get started** → add a payment method → **Upgrade account**.
-- [ ] Check on the Billing page whether the Free plan's remaining credits carried over. Domain registration is never paid from credits.
+- [x] Check whether the Free plan's remaining credits carried over. They did (2026-12-10). Since the activation in step 4, they sit with the management account, which pays for the whole organization, so the Credits page in Igeo Cards shows $0. Domain registration is never paid from credits.
 
 ## 4. Activate advanced features and allow Seoul
 
@@ -123,9 +123,9 @@ aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configurat
 aws s3api get-public-access-block --bucket "$STATE_BUCKET" --profile igeo && aws s3api get-bucket-encryption --bucket "$STATE_BUCKET" --profile igeo && echo "$STATE_BUCKET"
 ```
 
-- [ ] `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy` and `RestrictPublicBuckets` are all `true`, and `SSEAlgorithm` is `AES256`. New buckets have both by default; this only confirms it.
-- [ ] Note the bucket name. It isn't a secret: it goes in `infra/terraform/` as the backend config.
-- [ ] Delete the first, empty state bucket, which was made in First Principles (Sydney) before the move: `aws s3 rb s3://igeo-cards-tfstate-13107da3` with the default profile.
+- [x] `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy` and `RestrictPublicBuckets` are all `true`, and `SSEAlgorithm` is `AES256`. New buckets have both by default; this only confirms it.
+- [x] Note the bucket name. It isn't a secret: it goes in `infra/terraform/` as the backend config. It's `igeo-cards-tfstate-d042f22d`.
+- [x] Delete the first, empty state bucket, which was made in First Principles (Sydney) before the move: `aws s3 rb s3://igeo-cards-tfstate-13107da3` with the default profile.
 
 Why these settings:
 
@@ -137,20 +137,20 @@ Why these settings:
 
 The live site needs a domain: the HTTPS certificate is issued for a name, and Google sign-in (phase 4) only accepts redirect URLs on a real domain, not an IP address.
 
-- [ ] Pick a short name that's easy to type on a phone. Compare the **renewal** price, not only the first-year price. `.com` is the safe default.
-- [ ] Buy it in Route 53 **in the Igeo Cards account** (Route 53 → **Registered domains** → **Register domains**), so the hosted zone it creates sits next to everything else. The fee goes on the card: AWS credits never cover domain registration.
+- [x] Pick a short name that's easy to type on a phone. Compare the **renewal** price, not only the first-year price. `.com` is the safe default.
+- [x] Buy it in Route 53 **in the Igeo Cards account** (Route 53 → **Registered domains** → **Register domains**), so the hosted zone it creates sits next to everything else. The fee goes on the card: AWS credits never cover domain registration.
   - Keep **privacy protection** on, so WHOIS doesn't show your name and address.
-  - Keep **auto-renew** on.
+  - Turn **auto-renew** on (it was off after registration) and **transfer lock** on, which stops anyone from moving the domain to another registrar: Route 53 → Registered domains → the domain. Both done 2026-12-10 (`aws route53domains enable-domain-auto-renew` / `enable-domain-transfer-lock`, region us-east-1).
   - Click the verification link in the email AWS sends, or the domain is suspended.
-- [ ] Don't create DNS records yet: the first-deploy item points the domain at the server.
+- [x] Don't create DNS records yet: the first-deploy item points the domain at the server.
 
 ## 8. Done: what to tell Claude
 
 None of these are secrets:
 
-- [ ] The state bucket name
-- [ ] The domain
-- [ ] Whether the credits carried over
+- [x] The state bucket name: `igeo-cards-tfstate-d042f22d`
+- [x] The domain: `igeocards.com`, registered in Route 53 in Igeo Cards on 2026-12-10, with its hosted zone created automatically
+- [x] Whether the credits carried over: yes, held by the management account
 
 Next is the Terraform item, which creates the budget alert first.
 

@@ -227,7 +227,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 **Phase 2: first deploy**
 
 - [x] Limits before the URL is public: `llm_calls` written by every Gemini call (moved up from phase 3: the global cap counts it), per-user daily uploads, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
-- [ ] AWS by hand: Builder ID and root MFA, Paid plan and organization, Seoul in the region SCP, CLI sign-in, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
+- [x] AWS by hand: Builder ID and root MFA, Paid plan and organization, Seoul in the region SCP, CLI sign-in, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
 - [x] `ci.yml`: Ruff, pytest against `pgvector/pgvector:pg17`, both image builds, gitleaks over the full history; actions pinned to commits, Dependabot for the pins (moved ahead of Terraform: it needs no AWS)
 - [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert; add `terraform fmt -check` and `terraform validate` to `ci.yml`
 - [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
