@@ -9,6 +9,8 @@ from app.models import (
     EMBEDDING_DIM,
     Feedback,
     FeedbackReason,
+    LlmCall,
+    LlmPurpose,
     Photo,
     User,
     UserCard,
@@ -259,3 +261,40 @@ def test_deleting_a_word_in_someones_deck_is_refused(db_session: Session):
 
     with pytest.raises(IntegrityError, match="fk_user_cards_word_id_words"):
         db_session.execute(delete(Word).where(Word.id == word.id))
+
+
+def make_llm_call(session: Session, user: User | None, **overrides) -> LlmCall:
+    fields = {
+        "purpose": LlmPurpose.SENTENCE,
+        "model": "gemini-test",
+        "input_tokens": 200,
+        "output_tokens": 20,
+        "latency_ms": 800,
+        "ok": True,
+    } | overrides
+    call = LlmCall(user_id=user.id if user else None, **fields)
+    session.add(call)
+    session.flush()
+    return call
+
+
+def test_llm_call_survives_its_user_being_deleted(db_session: Session):
+    # The account's data goes, but what its calls cost stays in the totals.
+    user = make_user(db_session)
+    call = make_llm_call(db_session, user)
+
+    db_session.execute(delete(User).where(User.id == user.id))
+    db_session.refresh(call)
+
+    assert call.user_id is None
+    assert call.created_at is not None
+
+
+def test_unknown_llm_purpose_is_rejected_by_the_database(db_session: Session):
+    with pytest.raises(IntegrityError, match="ck_llm_calls_llm_purpose"):
+        db_session.execute(
+            text(
+                "INSERT INTO llm_calls (purpose, model, latency_ms, ok) "
+                "VALUES ('poetry', 'gemini-test', 1, true)"
+            )
+        )

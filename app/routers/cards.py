@@ -121,12 +121,17 @@ def _card_response(
 
 
 def _word_or_http_error(
-    db: Session, vocab: Vocabulary, label_en: str, llm: LLMClient, unknown: HTTPException
+    db: Session,
+    vocab: Vocabulary,
+    label_en: str,
+    llm: LLMClient,
+    user_id: int,
+    unknown: HTTPException,
 ) -> Word:
     """get_or_create_word with its errors mapped to HTTP. `unknown` differs per caller:
     a model label missing from the CSV is our bug (502), a user's pick is theirs (422)."""
     try:
-        return get_or_create_word(db, vocab, label_en, llm)
+        return get_or_create_word(db, vocab, label_en, llm, user_id=user_id)
     except UnknownLabelError as exc:
         raise unknown from exc
     except (CardGenerationError, LLMError) as exc:
@@ -221,6 +226,7 @@ def create_card_from_photo(
         vocab,
         recognition.label_en,
         llm,
+        user.id,
         unknown=HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Recognized object is not in the vocabulary"
         ),
@@ -278,6 +284,7 @@ def label_photo(
         vocab,
         body.label_en,
         llm,
+        user.id,
         unknown=HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown word"),
     )
 

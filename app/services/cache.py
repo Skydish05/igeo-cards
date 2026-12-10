@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Word, WordSource
+from app.models import LlmPurpose, Word, WordSource
 from app.services.card_generator import LLMClient, VocabEntry, generate_card
+from app.services.llm_calls import RecordingClient, save_calls
 
 Vocabulary = dict[str, VocabEntry]
 
@@ -59,8 +60,12 @@ def _is_current(word: Word, entry: VocabEntry) -> bool:
     )
 
 
-def get_or_create_word(db: Session, vocab: Vocabulary, label_en: str, llm: LLMClient) -> Word:
+def get_or_create_word(
+    db: Session, vocab: Vocabulary, label_en: str, llm: LLMClient, *, user_id: int | None
+) -> Word:
     """Return the cached word for a label, generating its example sentence on a miss.
+
+    Every LLM call made for it is saved to llm_calls under `user_id`.
 
     Must run in a worker thread (a sync FastAPI route): the async LLM call is sent
     back to the event loop with anyio.from_thread.run.
@@ -79,7 +84,14 @@ def get_or_create_word(db: Session, vocab: Vocabulary, label_en: str, llm: LLMCl
     # commit, not rollback: nothing is pending, and rollback would also expire the
     # objects already loaded (like the current user), costing reload queries.
     db.commit()
-    card = anyio.from_thread.run(generate_card, entry, llm)
+    recorder = RecordingClient(llm)
+    try:
+        card = anyio.from_thread.run(generate_card, entry, recorder)
+    finally:
+        # Saved even when generation fails: every attempt was a billed request,
+        # and the global daily cap must count them too.
+        save_calls(db, recorder.calls, LlmPurpose.SENTENCE, user_id)
+        db.commit()
 
     # Vocabulary fields come from the CSV entry, never from the LLM (rule 1).
     values = {

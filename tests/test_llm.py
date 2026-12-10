@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from google.genai import errors
 
-from app.services.card_generator import LLMError, Message
+from app.services.card_generator import LLMError, LLMReply, Message
 from app.services.llm import GeminiClient
 
 pytestmark = pytest.mark.anyio
@@ -17,15 +17,20 @@ def anyio_backend():
 class FakeModels:
     """Stands in for the SDK's client.aio.models and records each request."""
 
-    def __init__(self, text: str | None = "{}", error: Exception | None = None) -> None:
-        self.text, self.error = text, error
+    def __init__(
+        self,
+        text: str | None = "{}",
+        error: Exception | None = None,
+        usage: SimpleNamespace | None = None,
+    ) -> None:
+        self.text, self.error, self.usage = text, error, usage
         self.requests: list[dict] = []
 
     async def generate_content(self, **kwargs) -> SimpleNamespace:
         self.requests.append(kwargs)
         if self.error:
             raise self.error
-        return SimpleNamespace(text=self.text)
+        return SimpleNamespace(text=self.text, usage_metadata=self.usage)
 
 
 def gemini(models: FakeModels) -> GeminiClient:
@@ -47,7 +52,7 @@ async def test_messages_are_mapped_to_gemini_roles_and_config():
 
     reply = await gemini(models).complete(MESSAGES)
 
-    assert reply == '{"example": "컵이 있어요."}'
+    assert reply.text == '{"example": "컵이 있어요."}'
     request = models.requests[0]
     assert request["model"] == "test-model"
     assert request["config"].system_instruction == "be a flashcard writer"
@@ -60,8 +65,16 @@ async def test_messages_are_mapped_to_gemini_roles_and_config():
     ]
 
 
-async def test_empty_or_blocked_reply_becomes_empty_string():
-    assert await gemini(FakeModels(text=None)).complete(MESSAGES) == ""
+async def test_reply_carries_the_token_counts_gemini_reports():
+    usage = SimpleNamespace(prompt_token_count=212, candidates_token_count=18)
+
+    reply = await gemini(FakeModels(text="{}", usage=usage)).complete(MESSAGES)
+
+    assert reply == LLMReply(text="{}", input_tokens=212, output_tokens=18)
+
+
+async def test_empty_or_blocked_reply_becomes_empty_text_without_usage():
+    assert await gemini(FakeModels(text=None)).complete(MESSAGES) == LLMReply(text="")
 
 
 async def test_api_error_becomes_llm_error():

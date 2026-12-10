@@ -32,6 +32,15 @@ class Message(TypedDict):
     content: str
 
 
+@dataclass(frozen=True)
+class LLMReply:
+    text: str
+    # As the provider reports them; None when it didn't (a blocked reply, say).
+    # Recorded in llm_calls, so cost per card comes from real token counts.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
 class LLMClient(Protocol):
     """The only thing the generator needs from an LLM provider.
 
@@ -41,7 +50,10 @@ class LLMClient(Protocol):
     raises LLMError once it gives up.
     """
 
-    async def complete(self, messages: list[Message]) -> str: ...
+    # The model name, recorded with every call in llm_calls.
+    model: str
+
+    async def complete(self, messages: list[Message]) -> LLMReply: ...
 
 
 class LLMError(Exception):
@@ -151,7 +163,7 @@ async def generate_card(entry: VocabEntry, client: LLMClient) -> Card:
     messages = build_messages(entry)
     last_error = ""
     for _ in range(MAX_RETRIES + 1):
-        raw = await client.complete(messages)
+        raw = (await client.complete(messages)).text
         try:
             # model_validate_json also turns malformed JSON into a ValidationError,
             # so bad JSON and wrong fields share one retry path.

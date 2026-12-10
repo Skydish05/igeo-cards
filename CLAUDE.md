@@ -56,7 +56,7 @@ Update these as they become real; keep them accurate.
 7. Never state a metric (accuracy, latency, cost, cache hit rate) that was not produced by a script in this repo.
 8. Keep changes small. Propose a short plan first for anything touching more than 3 files, and wait for my go-ahead.
 9. Write short comments explaining WHY for non-obvious decisions. I need to explain every design choice in interviews.
-10. From phase 3 on, every Gemini call is logged to `llm_calls` (purpose, model, tokens, latency, success), so cost and latency numbers come from data.
+10. Every Gemini call is logged to `llm_calls` (purpose, model, tokens, latency, success), failed ones included, so cost and latency numbers come from data.
 
 ## Git
 Small commits, one per checklist item, message format `feat: ...`, `fix: ...`, `test: ...`, `chore: ...`.

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.deps import get_llm, get_recognizer, get_storage, get_vocabulary
-from app.models import Photo, UserCard, Word
+from app.models import LlmCall, LlmPurpose, Photo, User, UserCard, Word
 from app.services.cache import load_vocabulary
-from app.services.card_generator import LLMError, Message, VocabEntry
+from app.services.card_generator import MAX_RETRIES, LLMError, LLMReply, Message, VocabEntry
 from app.services.images import MAX_UPLOAD_BYTES
 from app.services.recognizer import Recognition, RecognitionError
 from app.services.storage import PhotoStorage
@@ -58,19 +58,22 @@ class FakeRecognizer:
 class FakeLLM:
     """Replies with a valid sentence for whichever word it was asked about."""
 
+    model = "fake-llm"
+
     def __init__(self) -> None:
         self.calls = 0
         self.reply: str | None = None  # set to force a specific (e.g. invalid) reply
         self.error: Exception | None = None
 
-    async def complete(self, messages: list[Message]) -> str:
+    async def complete(self, messages: list[Message]) -> LLMReply:
         self.calls += 1
         if self.error:
             raise self.error
         if self.reply is not None:
-            return self.reply
+            return LLMReply(self.reply, input_tokens=200, output_tokens=20)
         word = next(w for w in SENTENCES if f"Korean word: {w}" in messages[1]["content"])
-        return json.dumps({"example": SENTENCES[word]}, ensure_ascii=False)
+        text = json.dumps({"example": SENTENCES[word]}, ensure_ascii=False)
+        return LLMReply(text, input_tokens=200, output_tokens=20)
 
 
 @pytest.fixture
@@ -296,6 +299,66 @@ def test_upstream_failures_return_502_and_store_nothing(
     assert response.status_code == 502
     assert stored_keys(fakes.s3) == []
     assert count(db_session, Photo) == count(db_session, UserCard) == count(db_session, Word) == 0
+
+
+# --- llm_calls: every Gemini request is recorded (CLAUDE.md rule 10) ---
+
+
+def llm_calls(db: Session) -> list[tuple]:
+    return [
+        tuple(row)
+        for row in db.execute(
+            select(
+                LlmCall.purpose,
+                LlmCall.model,
+                LlmCall.input_tokens,
+                LlmCall.output_tokens,
+                LlmCall.ok,
+                LlmCall.user_id,
+            ).order_by(LlmCall.id)
+        )
+    ]
+
+
+def only_user_id(db: Session) -> int:
+    return db.scalars(select(User.id)).one()
+
+
+def test_a_new_sentence_records_one_call_and_a_cached_word_none(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+
+    upload(client, headers)
+    upload(client, headers)  # same word, now cached
+
+    user_id = only_user_id(db_session)
+    assert llm_calls(db_session) == [(LlmPurpose.SENTENCE, "fake-llm", 200, 20, True, user_id)]
+    assert db_session.scalars(select(LlmCall.latency_ms)).one() >= 0
+
+
+def test_every_invalid_reply_is_recorded(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    # Each retry is a separate billed request.
+    fakes.llm.reply = "not json"
+
+    assert upload(client, auth_headers(client)).status_code == 502
+
+    user_id = only_user_id(db_session)
+    attempt = (LlmPurpose.SENTENCE, "fake-llm", 200, 20, True, user_id)
+    assert llm_calls(db_session) == [attempt] * (MAX_RETRIES + 1)
+
+
+def test_a_failed_request_is_recorded_as_not_ok(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    fakes.llm.error = LLMError("gemini down")
+
+    assert upload(client, auth_headers(client)).status_code == 502
+
+    user_id = only_user_id(db_session)
+    assert llm_calls(db_session) == [(LlmPurpose.SENTENCE, "fake-llm", None, None, False, user_id)]
 
 
 def test_storage_failure_returns_502_but_keeps_the_generated_word(

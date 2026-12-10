@@ -6,7 +6,7 @@ from sqlalchemy import Engine, inspect, text
 from app.models import Base
 from tests.conftest import TEST_DATABASE_URL, alembic_config
 
-TABLES = {"users", "words", "photos", "user_cards", "feedback"}
+TABLES = {"users", "words", "photos", "user_cards", "feedback", "llm_calls"}
 # The revision before pgvector, where words.source was still 'hf'.
 BEFORE_PGVECTOR = "6fa27512c2d6"
 

@@ -74,6 +74,11 @@ class WordStatus(enum.StrEnum):
     REJECTED = "rejected"
 
 
+class LlmPurpose(enum.StrEnum):
+    SENTENCE = "sentence"  # the example sentence for a word
+    VISION = "vision"  # the Gemini fallback naming the object in a photo (phase 3)
+
+
 class FeedbackReason(enum.StrEnum):
     WRONG_OBJECT = "wrong_object"
     WRONG_KOREAN = "wrong_korean"
@@ -191,6 +196,33 @@ class UserCard(Base):
 
     word: Mapped[Word] = relationship()
     photo: Mapped[Photo | None] = relationship()
+
+
+class LlmCall(Base):
+    """One row per Gemini request, failed ones included (CLAUDE.md rule 10).
+
+    Cost per card, LLM latency and the global daily cap all come from this table,
+    so those numbers are measured, not estimated.
+    """
+
+    __tablename__ = "llm_calls"
+    # The global daily cap counts today's rows on every Gemini call.
+    __table_args__ = (Index(None, "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # SET NULL, not CASCADE: deleting an account removes its data, but what its
+    # calls cost stays part of the totals. NULL also covers calls with no user.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    purpose: Mapped[LlmPurpose] = mapped_column(str_enum(LlmPurpose, "llm_purpose"))
+    model: Mapped[str] = mapped_column(String(100))
+    # NULL when the provider reported no usage, e.g. the request failed.
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    latency_ms: Mapped[int]
+    # The request itself succeeded. A reply that then failed validation is still
+    # ok: it was delivered and billed, and the retry shows up as its own row.
+    ok: Mapped[bool]
+    created_at: Mapped[datetime] = created_at_column()
 
 
 class Feedback(Base):

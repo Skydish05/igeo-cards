@@ -5,6 +5,7 @@ import pytest
 from app.services.card_generator import (
     MAX_RETRIES,
     CardGenerationError,
+    LLMReply,
     Message,
     VocabEntry,
     generate_card,
@@ -24,13 +25,15 @@ def anyio_backend():
 class FakeLLM:
     """Returns canned replies in order and records every conversation it was sent."""
 
+    model = "fake-llm"
+
     def __init__(self, *replies: str) -> None:
         self.replies = list(replies)
         self.calls: list[list[Message]] = []
 
-    async def complete(self, messages: list[Message]) -> str:
+    async def complete(self, messages: list[Message]) -> LLMReply:
         self.calls.append(messages)
-        return self.replies.pop(0)
+        return LLMReply(self.replies.pop(0))
 
 
 def reply(**overrides) -> str:
