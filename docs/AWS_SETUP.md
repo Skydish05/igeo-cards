@@ -1,6 +1,6 @@
 # AWS setup by hand (phase 2)
 
-These are the one-time steps of the phase 2 item "AWS by hand: root MFA, admin user, Terraform state bucket, domain". You do them yourself: they involve your passwords, MFA devices and a purchase. Everything after this point is Terraform.
+These are the one-time steps of the phase 2 item "AWS by hand: Builder ID and root MFA, Paid plan and organization, Seoul in the region SCP, CLI sign-in, Terraform state bucket, domain". You do them yourself: they involve your sign-in, MFA devices and a purchase. Everything after this point is Terraform. The checklist records what was actually done for this project's account, in order.
 
 Never paste a password, MFA code, recovery code or access key into a chat, an issue or this repo. Nothing in this checklist needs one to be shared.
 
@@ -26,73 +26,84 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashi
 sudo apt update && sudo apt install terraform
 ```
 
-- [ ] `aws --version` shows 2.32.0 or newer
-- [ ] `terraform version` shows 1.10 or newer
+- [x] `aws --version` shows 2.32.0 or newer
+- [x] `terraform version` shows 1.10 or newer
 
-## 1. Account and plan
+## 1. What the account looks like
 
-If you don't have an account yet, sign up at aws.amazon.com. Accounts opened since July 15, 2025 choose a **Free plan** or a **Paid plan**:
+The account was opened with AWS's **new sign-up experience** (Projects, Team and Settings at settings.aws.com). An **AWS Builder ID** owns it; project accounts have no root user. On 2026-12-10 it was upgraded and turned into an **AWS Organization** (steps 3 and 4), so it now holds:
 
-- The Free plan never charges you. It ends after 6 months or when the credits are used up, whichever comes first. Then the account closes, and AWS deletes it and everything in it 90 days later unless you upgrade.
-- Upgrading to Paid is one-way. Leftover credits carry over and pay the first bills.
-- The Free plan can't use AWS Organizations or IAM Identity Center. Joining an organization upgrades the account automatically.
+| Account | What it's for |
+| --- | --- |
+| **igeo-cards-team Management Account** | Billing and organization settings (policies). Has a root user. Never build here. |
+| **Igeo Cards** | Everything this project creates: S3, EC2, ECR, Route 53, IAM roles. |
+| First Principles | An earlier project. Unused. |
+| igeo-cards-team Identity Delegated Admin | Created and managed by AWS. Leave it alone. |
 
-**Recommendation:** start on the Free plan, and upgrade before the 6 months run out, because the app has to stay up for interviews after testing ends. Upgrade sooner if a step here or in Terraform is refused because of the plan.
+Day to day you sign in with the Builder ID, which opens each account through its `AccountFullAccessRole`. There are no IAM users and no access keys.
 
-An account opened before July 15, 2025 has the older free tier and is already pay-as-you-go. Everything below works the same.
+**Region: Asia Pacific (Seoul) ap-northeast-2**, because the testers are in Korea (`ARCHITECTURE.md`, open question 2). The org's region policy also allows `us-east-1`, which AWS uses for global services such as Organizations, Route 53 domains and Route 53 health-check alarms.
 
-- [ ] Note which one you have: Free plan, Paid plan, or older account. It answers open question 2 in `ARCHITECTURE.md`, and it decides how urgent the budget alert in the Terraform item is.
+## 2. Secure your Builder ID
 
-**Region: Asia Pacific (Sydney) ap-southeast-2.** The Free plan account is limited to the one region AWS assigned it, and this account got Sydney. Opening Seoul shows "Asia Pacific (Seoul) region unavailable" until the plan is upgraded and "advanced features" are activated. We decided (2026-12-10) to stay on the Free plan and build in Sydney rather than upgrade early. Moving regions later means rebuilding and migrating the data, so plan on staying in Sydney after the upgrade too.
+The Builder ID opens every account, so it gets MFA first.
 
-The console stays in the region you used last. If it shows another one, open https://ap-southeast-2.console.aws.amazon.com/console/home?region=ap-southeast-2. IAM and domain registration are global and ignore the region; S3 and everything Terraform creates do not.
+- [x] https://settings.aws.com → the menu next to your name (bottom left) → **Manage security and sign-in**, or https://profile.aws.amazon.com → **Security** → **Register device**. A passkey or an authenticator app; a second device if you have one.
+- [ ] If you signed up with Google, GitHub or Apple, turn on 2-step verification there as well: that login opens the AWS account too.
 
-## 2. Secure the root user
+## 3. Upgrade to the Paid plan
 
-Sign in as the root user (the email address the account was opened with).
+The Free plan can't register domains and closes the account after 6 months. **Upgrading is one-way.**
 
-- [ ] **MFA:** account menu (top right) → **Security credentials** → **Multi-factor authentication** → **Assign MFA device**. A passkey/security key or an authenticator app both work. Register a second device if you have one: losing the only one locks you out of root.
-- [ ] On the same page, **Access keys** is empty. The root user should never have access keys; delete any that exist.
-- [ ] **Billing access for IAM:** account menu → **Account** → **IAM user and role access to Billing information** → **Edit** → **Activate IAM Access**. Without it, the admin user from step 3 can't see credits or bills, and you'd need root for that.
+- [x] settings.aws.com → **Billing** → **Upgrade** → **Get started** → add a payment method → **Upgrade account**.
+- [ ] Check on the Billing page whether the Free plan's remaining credits carried over. Domain registration is never paid from credits.
 
-After this step, use root only for tasks that need root (closing the account, changing the root email, the setting above).
+## 4. Activate advanced features and allow Seoul
 
-## 3. Admin user (IAM user with MFA)
+A new-experience project is locked to the one region AWS assigned it (here Sydney), even on the Paid plan. Other regions need **advanced features**, which **can't be undone**: they create an AWS Organization with a management account, make each project a member account, and **remove project spend limits** (so the Terraform item's budget alert is the only cost guard).
 
-`docs/PLAN.md` said "IAM Identity Center". That doesn't fit this account. Giving an Identity Center user access to an AWS account needs an organization instance, which needs AWS Organizations, which the Free plan doesn't allow (joining upgrades the account). An account-only Identity Center instance can't grant AWS account access at all.
+- [x] settings.aws.com → **Projects** → **Actions** → **Explore advanced features**. Team name `igeo-cards-team`; a management-account email you control (a Gmail `+alias` works); verify it; complete activation.
+- [x] **Root MFA on the management account.** This account has a real root user. In a private window: https://signin.aws.amazon.com/console → **Root user** → the management email (**Forgot password?** if you have none yet). Then account menu → **Security credentials** → **Assign MFA device**: a passkey, plus an authenticator app as a backup. Check that **Access keys** is empty. AWS makes root MFA mandatory anyway.
+- [x] **Allow Seoul.** Signed in to the management account: **AWS Organizations** → **Policies** → **Service control policies** → `AdvancedModeRegionRestrictionSecurityControlPolicy` → **Edit policy**. In the statement `"Sid": "RegionFloor"`, add `"ap-northeast-2"` to the `aws:RequestedRegion` list and change nothing else. The other entries (`ap-southeast-2`, `unspecified`, `us-east-1`, `us-west-2`) stay: AWS's project setup relies on them.
+- [x] Console only: if a page says "Region Asia Pacific (Seoul) restricted", that's a per-user display setting, not a permission. Set Seoul as the default region in **Unified Settings**.
 
-An IAM user gives the same safety for one person: MFA on every console sign-in, and `aws login` gives the CLI credentials that expire, so no long-lived access key exists anywhere.
+What not to touch in the organization:
 
-In the IAM console:
+- `ManagedAccountSecurityControlPolicy` (attached to Root): stops accounts from leaving the org or being closed from inside, and protects AWS's roles under the IAM path `/managed/`. It doesn't affect us, as long as our own roles aren't under `/managed/`.
+- `BudgetsSpendLimitDeny*` policies: attached to nothing. AWS attaches them when a project spend limit is hit; activation removed spend limits, so they stay dormant.
+- `FullAWSAccess`: the default allow-everything baseline that the other policies narrow.
 
-- [ ] **User groups** → **Create group** `admins`, with the AWS managed policies `AdministratorAccess` and `SignInLocalDevelopmentAccess` (the second one allows `aws login`).
-- [ ] **Users** → **Create user** `admin`. Tick **Provide user access to the AWS Management Console** and choose an IAM user (not Identity Center). Set a strong password from your password manager. Add the user to `admins`.
-- [ ] Bookmark the **console sign-in URL** shown at the end (`https://<account-id>.signin.aws.amazon.com/console`).
-- [ ] Sign out of root and sign in at that URL as `admin`.
-- [ ] **Users** → `admin` → **Security credentials** → **Assign MFA device**.
-- [ ] Do **not** create access keys for `admin`.
+## 5. Sign in from the CLI
 
-## 4. Sign in from the CLI
+Two named profiles, so a command can't land in the wrong account:
 
 ```bash
-aws configure set region ap-southeast-2
+aws configure set region ap-northeast-2 --profile igeo
 ```
 
 ```bash
-aws login
+aws configure set region us-east-1 --profile igeo-mgmt
 ```
-
-`aws login` opens the browser; sign in as `admin` with MFA. The session lasts up to 12 hours; run `aws login` again when it expires, and `aws logout` to end it early.
 
 ```bash
-aws sts get-caller-identity
+aws login --profile igeo
 ```
 
-- [ ] The `Arn` ends in `:user/admin`, not `:root`.
+```bash
+aws login --profile igeo-mgmt
+```
 
-If Terraform doesn't pick up this session in the next item, `eval "$(aws configure export-credentials --format env)"` puts the same short-lived credentials into the current shell. That gets checked in the Terraform item.
+Each `aws login` opens an account picker in the browser. For `igeo` choose **Igeo Cards**; for `igeo-mgmt` choose the **Management Account** tile that says **AccountFullAccessRole**. **Never choose a tile that says "Account access: root"**: that would give the CLI root credentials. When a session expires, run the same `aws login` again; `aws logout --profile …` ends one early.
 
-## 5. Terraform state bucket
+```bash
+aws sts get-caller-identity --profile igeo
+```
+
+- [x] The `Arn` is `arn:aws:sts::<Igeo Cards account id>:assumed-role/AccountFullAccessRole/<session>`, and `aws ec2 describe-availability-zones --profile igeo` lists `ap-northeast-2a` to `2d`.
+
+Terraform uses the same profile through `AWS_PROFILE=igeo`. If it doesn't pick up the `aws login` session, `eval "$(aws configure export-credentials --profile igeo --format env)"` puts the same short-lived credentials into the current shell. That gets checked in the Terraform item.
+
+## 6. Terraform state bucket
 
 Terraform keeps its state (what it created, with IDs) in this bucket. It's made by hand because Terraform can't store its state in a bucket it hasn't created yet.
 
@@ -101,19 +112,20 @@ STATE_BUCKET="igeo-cards-tfstate-$(openssl rand -hex 4)"
 ```
 
 ```bash
-aws s3api create-bucket --bucket "$STATE_BUCKET" --region ap-southeast-2 --create-bucket-configuration LocationConstraint=ap-southeast-2
+aws s3api create-bucket --bucket "$STATE_BUCKET" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2 --profile igeo
 ```
 
 ```bash
-aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled --profile igeo
 ```
 
 ```bash
-aws s3api get-public-access-block --bucket "$STATE_BUCKET" && aws s3api get-bucket-encryption --bucket "$STATE_BUCKET" && echo "$STATE_BUCKET"
+aws s3api get-public-access-block --bucket "$STATE_BUCKET" --profile igeo && aws s3api get-bucket-encryption --bucket "$STATE_BUCKET" --profile igeo && echo "$STATE_BUCKET"
 ```
 
 - [ ] `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy` and `RestrictPublicBuckets` are all `true`, and `SSEAlgorithm` is `AES256`. New buckets have both by default; this only confirms it.
 - [ ] Note the bucket name. It isn't a secret: it goes in `infra/terraform/` as the backend config.
+- [ ] Delete the first, empty state bucket, which was made in First Principles (Sydney) before the move: `aws s3 rb s3://igeo-cards-tfstate-13107da3` with the default profile.
 
 Why these settings:
 
@@ -121,39 +133,36 @@ Why these settings:
 - **Versioning:** HashiCorp recommends it. A bad apply or a deleted state file can be rolled back to an earlier version.
 - **No DynamoDB table:** the backend's `use_lockfile = true` locks with a `.tflock` file next to the state. The DynamoDB lock option is deprecated.
 
-## 6. Domain
+## 7. Domain
 
 The live site needs a domain: the HTTPS certificate is issued for a name, and Google sign-in (phase 4) only accepts redirect URLs on a real domain, not an IP address.
 
 - [ ] Pick a short name that's easy to type on a phone. Compare the **renewal** price, not only the first-year price. `.com` is the safe default.
-
-Then one of:
-
-- **Route 53 (simplest):** Route 53 → **Registered domains** → **Register domains**. It creates the DNS hosted zone for you.
+- [ ] Buy it in Route 53 **in the Igeo Cards account** (Route 53 → **Registered domains** → **Register domains**), so the hosted zone it creates sits next to everything else. The fee goes on the card: AWS credits never cover domain registration.
   - Keep **privacy protection** on, so WHOIS doesn't show your name and address.
   - Keep **auto-renew** on.
   - Click the verification link in the email AWS sends, or the domain is suspended.
-  - The AWS page on Free-plan services lists Route 53 but doesn't say whether domain registration is included. If the purchase is refused, that's why: upgrade, or use another registrar.
-- **Another registrar:** just buy the domain. The Terraform item then creates the Route 53 hosted zone, and you set the registrar's name servers to the four it lists.
-
 - [ ] Don't create DNS records yet: the first-deploy item points the domain at the server.
 
-## 7. Done: what to tell Claude
+## 8. Done: what to tell Claude
 
 None of these are secrets:
 
-- [ ] Free plan, Paid plan, or older account
 - [ ] The state bucket name
-- [ ] The domain, and whether it's registered in Route 53 or elsewhere
-- [ ] That `aws sts get-caller-identity` shows `user/admin`
+- [ ] The domain
+- [ ] Whether the credits carried over
 
 Next is the Terraform item, which creates the budget alert first.
 
 ## Sources
 
-- [Choosing an AWS Free Tier plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html): plan length, account closing, joining Organizations upgrades
-- [Upgrade your account](https://docs.aws.amazon.com/accounts/latest/reference/upgrade-account.html): one-way upgrade, credits carry over
-- [Services on the Free plan](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html): IAM Identity Center and Organizations not supported
-- [IAM Identity Center account instances](https://docs.aws.amazon.com/singlesignon/latest/userguide/account-instances-identity-center.html): no permission sets, so no AWS account access
-- [Sign in through the AWS CLI](https://docs.aws.amazon.com/signin/latest/userguide/command-line-sign-in.html): `aws login`, CLI 2.32.0, `SignInLocalDevelopmentAccess`, 12-hour sessions
+- [Compare sign-up options](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html): no root user in project accounts (a Builder ID owns them), IAM users only for programmatic access
+- [Register MFA devices](https://docs.aws.amazon.com/accounts/latest/reference/register-mfa-devices.html): MFA on the Builder ID through settings.aws.com
+- [Sign in (new experience)](https://docs.aws.amazon.com/accounts/latest/reference/sign-in-new.html): `aws login` and choosing the account
+- [Project Regions](https://docs.aws.amazon.com/accounts/latest/reference/project-regions.html): one region per project, picked from the contact address
+- [Upgrade your account](https://docs.aws.amazon.com/accounts/latest/reference/upgrade-account.html): one-way upgrade, separate from advanced features
+- [Activate advanced features](https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html): organization, management account, spend limits removed, add regions to `RegionFloor`, can't be reversed
+- [SCPs and RCPs for projects](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html): the region, security and spend-limit policies
+- [Create a spend limit](https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html): what spend limits did before activation removed them
+- [AWS Promotional Credit terms](https://aws.amazon.com/awscredits/): Route 53 domain registration is an ineligible service
 - [Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile`, versioning recommended, DynamoDB locking deprecated

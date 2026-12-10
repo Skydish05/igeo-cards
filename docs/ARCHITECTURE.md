@@ -186,7 +186,7 @@ Details:
 
 ## 8. Costs
 
-All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on 2026-12-09, mostly from third-party listings. Verify them on the AWS and Google pricing pages before quoting them. **The app now runs in Sydney (`ap-southeast-2`), see open question 2. Sydney prices differ, so recheck the AWS rows for Sydney before relying on them.**
+All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on 2026-12-09, mostly from third-party listings. Verify them on the AWS and Google pricing pages before quoting them.
 
 ### 8.1 Fixed monthly costs (730 hours)
 
@@ -205,7 +205,7 @@ All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on
 | **Total with t3.medium** | | **about $48-50** |
 | **Total with t3.small** | | **about $29-31** |
 
-The instance is most of the bill, which is why phase 1 measured memory before choosing a size: the model service went from about 1.7 GB to about 750 MB peak (open question 3). New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). This account is on that Free plan: on 2026-12-10 the console showed $120 of credits left and an end date of May 6, 2027. It has to be upgraded before then, or the account closes.
+The instance is most of the bill, which is why phase 1 measured memory before choosing a size: the model service went from about 1.7 GB to about 750 MB peak (open question 3). New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). This account started on that Free plan and was upgraded to the Paid plan on 2026-12-10, because the Free plan can't register a domain. Whether its remaining credits carried over isn't checked yet. **There is no hard spend cap:** activating advanced features (open question 2) removed the project spend limit, so an AWS Budgets alert, created first by Terraform, is the only cost guard.
 
 ### 8.2 Per-use costs (Gemini)
 
@@ -263,7 +263,6 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 ## 11. Known limitations
 
 - One instance in one availability zone: a few hours of downtime is possible during the test period.
-- The server is in Sydney, not Seoul, so testers in Korea get a longer network round trip on every request. Measure it on the live site instead of guessing.
 - Point-in-time recovery is 24 hours (nightly dump), not minutes.
 - A JWT stays valid until it expires (60 minutes) after logout.
 - Unverified words can be wrong until reviewed; the badge says so.
@@ -273,7 +272,7 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 ## 12. Open questions
 
 1. Domain name for the live site.
-2. ~~Is the AWS account new (credits) or older (legacy free tier)?~~ **Answered 2026-12-10:** new, on the Free plan, ending May 6, 2027. A Free plan account can only use the region AWS assigned it, which here is Sydney (`ap-southeast-2`); Seoul needs an upgrade. We stay on the Free plan and build in Sydney: it can't charge anything during testing. The cost is a longer round trip for testers in Korea. We plan to stay in Sydney after upgrading, because moving regions means rebuilding and migrating the data.
+2. ~~Is the AWS account new (credits) or older (legacy free tier)?~~ **Answered 2026-12-10:** new, opened with AWS's new sign-up experience (an AWS Builder ID owns the project; the project account has no root user). Its Free plan was locked to Sydney, the region AWS assigned. A quick manual check from the dev laptop in Korea showed a much longer network round trip to Sydney than to Seoul. That's not a measured app metric; the deployed site gets measured properly in the eval phase. Since the testers are in Korea, we upgraded to the Paid plan and activated advanced features (both one-way). That turned the account into an AWS Organization: a management account (root with MFA, used only for org tasks), the **Igeo Cards** member account where everything is built, and AWS's own accounts. Seoul was then opened by adding `ap-northeast-2` to the `RegionFloor` statement of the org's region SCP. Costs: no hard spend cap (section 8.1), and one more root user to protect.
 3. Instance size. The model service now peaks at about 750 MB, down from about 1.7 GB (`eval/results/phase1/`), so a t3.small (2 GiB) is worth trying. The choice waits for a measurement of the whole stack (API, Postgres, Nginx) in phase 2.
 4. Who reviews Korean words and sentences: a native speaker who can spot-check regularly.
 

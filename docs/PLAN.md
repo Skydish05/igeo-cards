@@ -150,7 +150,7 @@ Only changes are listed; the existing routes stay.
 
 ## Infrastructure and deployment
 
-**By hand, once** (steps in [AWS_SETUP.md](AWS_SETUP.md)): enable MFA on the root user, create an admin IAM user with MFA, create the S3 bucket for Terraform state, and buy a domain. Region: Sydney (`ap-southeast-2`), because the Free plan account is limited to the region AWS assigned it (ARCHITECTURE.md open question 2). The admin is an IAM user, not IAM Identity Center: giving an Identity Center user account access needs AWS Organizations, which a Free-plan account can't join without upgrading. The CLI signs in with `aws login` (short-lived credentials), so there are no access keys.
+**By hand, once** (steps in [AWS_SETUP.md](AWS_SETUP.md)): put MFA on the AWS Builder ID, upgrade to the Paid plan and activate advanced features, put MFA on the management account's root user, allow Seoul in the org's region SCP, sign in to the CLI, create the S3 bucket for Terraform state, and buy the domain. Everything is built in the **Igeo Cards** member account of the AWS Organization, in Seoul (`ap-northeast-2`); ARCHITECTURE.md open question 2 says why. Day to day you sign in with the Builder ID, which assumes a role in each account; there are no IAM users. The CLI signs in with `aws login` (short-lived credentials), so there are no access keys.
 
 **Terraform (`infra/terraform/`)**, with state in S3 (`use_lockfile = true`):
 
@@ -227,7 +227,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 **Phase 2: first deploy**
 
 - [x] Limits before the URL is public: `llm_calls` written by every Gemini call (moved up from phase 3: the global cap counts it), per-user daily uploads, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
-- [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
+- [ ] AWS by hand: Builder ID and root MFA, Paid plan and organization, Seoul in the region SCP, CLI sign-in, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
 - [x] `ci.yml`: Ruff, pytest against `pgvector/pgvector:pg17`, both image builds, gitleaks over the full history; actions pinned to commits, Dependabot for the pins (moved ahead of Terraform: it needs no AWS)
 - [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert; add `terraform fmt -check` and `terraform validate` to `ci.yml`
 - [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
