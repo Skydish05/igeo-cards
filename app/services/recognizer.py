@@ -25,7 +25,7 @@ from app.models import EMBEDDING_DIM, Word, WordStatus
 
 logger = logging.getLogger(__name__)
 
-# Far above the model's latency on a 2-vCPU box (eval/results/bench_2vcpu.md);
+# Far above the model's latency on a 2-vCPU box (eval/results/phase1/after_2vcpu.md);
 # the slack covers a cold or busy model container. The short connect timeout
 # makes "container is down" fail fast.
 TIMEOUT = httpx2.Timeout(10.0, connect=2.0)

@@ -55,16 +55,22 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 
 ## Measured so far
 
-From [`model_service.bench`](model_service/bench.py) on 10 test photos × 5 repeats, on a laptop CPU (AMD Ryzen 7 8845HS) limited to 2 or 4 cores with `taskset`. Full reports are in [`eval/results/`](eval/results/).
+**Model service before and after phase 1.** Before: the full SigLIP 2 model, scoring the photo against all 308 words in memory. After: only the image half; the word embeddings live in Postgres (pgvector). Measured with [`model_service.bench`](model_service/bench.py) on 10 test photos × 5 repeats, on a laptop CPU (AMD Ryzen 7 8845HS) limited to 2 or 4 cores with `taskset`, before and after runs alternating on the same day. Full reports are in [`eval/results/phase1/`](eval/results/phase1/).
 
-| SigLIP 2 base, CPU only | 2 cores | 4 cores |
-| --- | --- | --- |
-| Median latency per photo (warm) | 330.5 ms | 206.7 ms |
-| p95 latency (warm) | 342.0 ms | 214.6 ms |
-| Model load time | 38.4 s | 23.5 s |
-| Peak memory (RSS) | 2102 MB | 2101 MB |
+| SigLIP 2 base, CPU only | 2 cores, before | 2 cores, after | 4 cores, before | 4 cores, after |
+| --- | --- | --- | --- | --- |
+| Peak memory (RSS) | 1684 MB | 753 MB | 1684 MB | 749 MB |
+| Memory while serving (RSS at end) | 1360 MB | 741 MB | 1360 MB | 736 MB |
+| Model load time | 36.3 s | 2.6 s | 22.6 s | 2.5 s |
+| Median latency per photo (warm) | 334.0 ms | 351.2 ms | 214.4 ms | 208.2 ms |
+| p95 latency (warm) | 353.1 ms | 382.0 ms | 224.0 ms | 230.7 ms |
 
-These were measured with the earlier 324-word list. Memory doesn't depend on the number of cores. Most of the model's weights belong to SigLIP's text half (it has a 256k-token vocabulary), which is only needed to embed the word list; phase 1 moves word embeddings into Postgres so the server loads only the image half. Recognition accuracy, Gemini cost per card and real-use numbers will come from the evaluation in phase 5. **Nothing here is an estimate.**
+- **Memory roughly halved** because most of SigLIP's weights are in its text half (it has a 256k-token vocabulary), which the server no longer loads. A one-off job embeds the words instead.
+- **Startup dropped from about 36 s to under 3 s** at 2 cores: the old service embedded every word on each start.
+- **Latency is about the same**, since the photo goes through the same image model. At 2 cores the new path is a few percent slower (it was in two more runs too); at 4 and 16 cores it was slightly faster.
+- **Same answers:** [a regression test](tests/test_recognition_regression.py) checks that the pgvector search returns the same top 3 as the old classifier on these photos, with scores within 0.1%.
+
+Recognition accuracy, Gemini cost per card and real-use numbers will come from the evaluation in phase 5. **Nothing here is an estimate.**
 
 ## Tech stack
 

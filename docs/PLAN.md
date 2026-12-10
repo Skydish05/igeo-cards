@@ -46,7 +46,7 @@ These stay. The phases below change some of them.
 - Browser text-to-speech for the word and sentence
 - Upload page with Jinja2 + HTMX + DaisyUI
 - Dockerfiles for both services and a local `infra/docker-compose.yml`
-- Model benchmarks at 2 and 4 vCPU in `eval/results/` (peak RSS 2102 MB; the text tower is most of the weights)
+- Model benchmarks at 2 and 4 vCPU (October: peak RSS 2102 MB with 324 words; the text tower is most of the weights). Replaced by the phase 1 before/after reports in `eval/results/phase1/`
 - Tests for all of the above
 
 ## Architecture
@@ -222,7 +222,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [x] Postgres image to `pgvector/pgvector:pg17`; migration for the extension and the `words` columns (`embedding`, `embedding_model`, `status`, source values, `example_en`, nullable `topik_level`)
 - [x] Words in Postgres: `python -m app.seed_words` syncs `labels_ko.csv` into `words` on every API start; `embed_words` job (text tower only) fills missing or outdated embeddings; save the `/classify` top-3 baseline
 - [x] Switch-over in one step, so recognition never breaks: model service `POST /embed/image` (image tower only) replaces `/classify`; API recognizer: embedding + pgvector query + sigmoid score; regression test against the saved top-3
-- [ ] Re-run the benchmark; save the before/after memory and latency
+- [x] Re-run the benchmark; save the before/after memory and latency
 
 **Phase 2: first deploy**
 
@@ -287,7 +287,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - Built and deployed Igeo Cards, a photo-to-Korean-vocabulary web app (FastAPI, PostgreSQL/pgvector, Docker, AWS EC2/S3/ECR via Terraform) used by N testers
 - Designed a hybrid recognition pipeline: SigLIP 2 embeddings searched in pgvector, with a Gemini vision fallback; on a 50-image labeled set it reached X% top-3 accuracy at Y% lower cost per card than Gemini-only
 - Built a reviewed vocabulary that grows from real use; the share of photos needing the paid fallback fell from A% to B% over N weeks
-- Cut model-service memory from 2.1 GB to Z GB by moving label embeddings into Postgres and loading only the image tower
+- Cut model-service memory from 1.7 GB to 0.75 GB and startup from 36 s to 3 s by moving label embeddings into Postgres and loading only the image tower, with a regression test proving identical top-3 results
 - Set up CI/CD with GitHub Actions (tests against Postgres, image builds, OIDC deploys to AWS via SSM, post-deploy health check); Google sign-in, rate limits, structured logging, automated tests
 
 **Risks and fallbacks**

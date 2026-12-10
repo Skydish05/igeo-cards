@@ -38,7 +38,7 @@ Update these as they become real; keep them accurate.
   `python -c "import boto3; boto3.client('s3', region_name='ap-northeast-2').create_bucket(Bucket='igeo-cards-local', CreateBucketConfiguration={'LocationConstraint': 'ap-northeast-2'})"`,
   `uvicorn app.main:app --reload --port 8010`, open http://localhost:8010
 - Benchmark the model service's image embedder (latency, peak memory): `python -m model_service.bench eval/photos`
-- Benchmark as a 2-vCPU box, saved to eval/results: `taskset -c 0,1 python -m model_service.bench eval/photos --threads 2 --repeat 5 --output eval/results/bench_2vcpu.md`
+- Benchmark as a 2-vCPU box (cores 0 and 1 are one physical core on the dev laptop), saved to eval/results: `taskset -c 0,1 python -m model_service.bench eval/photos --threads 2 --repeat 5 --output eval/results/phase1/after_2vcpu.md`
 - Run locally with Docker (Postgres, model service, API on 127.0.0.1:8000): `docker compose -f infra/docker-compose.yml up --build`
 - Migrate: `alembic upgrade head`
 - Sync `labels_ko.csv` into the `words` table (the Docker image does this on start): `python -m app.seed_words`

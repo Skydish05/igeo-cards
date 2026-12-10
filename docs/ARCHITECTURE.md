@@ -205,7 +205,7 @@ All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on
 | **Total with t3.medium** | | **about $48-50** |
 | **Total with t3.small** | | **about $29-31** |
 
-The instance is most of the bill, which is why phase 1 measures memory before choosing a size. New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). That probably covers the test period; check your account's credits page.
+The instance is most of the bill, which is why phase 1 measured memory before choosing a size: the model service went from about 1.7 GB to about 750 MB peak (open question 3). New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). That probably covers the test period; check your account's credits page.
 
 ### 8.2 Per-use costs (Gemini)
 
@@ -226,7 +226,7 @@ This is the honest trade-off to bring up in interviews.
 - **Gemini only:** no model service, so probably a t3.small instead of a t3.medium (saves about $19/month), plus about $0.0005-0.0015 per photo.
 - **Break-even:** $19 ÷ $0.0005-0.0015 ≈ **13,000-38,000 photos per month (estimate)**. 20 testers taking 5 photos a day is about 3,000 photos a month. **At tester scale, Gemini only would be cheaper.**
 - **Why keep the fast path anyway:**
-  - **Latency:** about 330 ms per photo on 2 cores (`eval/results/bench_2vcpu.md`) against a network round trip to an LLM.
+  - **Latency:** about 350 ms per photo on 2 cores (`eval/results/phase1/after_2vcpu.md`) against a network round trip to an LLM.
   - **Privacy:** most photos never leave our infrastructure.
   - **Grounding:** the fast path only returns reviewed words.
   - **Resilience:** it keeps working when Gemini is down, rate-limited, repriced or retired.
@@ -235,7 +235,7 @@ This is the honest trade-off to bring up in interviews.
 
 ## 9. Scaling path
 
-The first bottleneck is model-service CPU. At about 330 ms per photo with inference run one at a time, one 2-core box handles about 3 photos per second. That's an upper bound derived from the laptop benchmark, not a load test, and EC2 vCPUs will differ. The point is that the testers are far below it.
+The first bottleneck is model-service CPU. At about 350 ms per photo with inference run one at a time (`eval/results/phase1/after_2vcpu.md`), one 2-core box handles about 3 photos per second. That's an upper bound derived from the laptop benchmark, not a load test, and EC2 vCPUs will differ. The point is that the testers are far below it.
 
 | Stage | Users | Trigger to move on | Changes |
 | --- | --- | --- | --- |
@@ -273,7 +273,7 @@ The first bottleneck is model-service CPU. At about 330 ms per photo with infere
 
 1. Domain name for the live site.
 2. Is the AWS account new (credits) or older (legacy free tier)?
-3. Instance size: decided after the phase 1 memory measurement.
+3. Instance size. The model service now peaks at about 750 MB, down from about 1.7 GB (`eval/results/phase1/`), so a t3.small (2 GiB) is worth trying. The choice waits for a measurement of the whole stack (API, Postgres, Nginx) in phase 2.
 4. Who reviews Korean words and sentences: a native speaker who can spot-check regularly.
 
 ## Sources (checked 2026-12-09)
