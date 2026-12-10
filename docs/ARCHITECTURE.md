@@ -135,7 +135,7 @@ Limits come in layers. Each layer protects something different, and each fails s
 | API, global | 500 Gemini calls per KST day (`GEMINI_DAILY_CAP`), counted from `llm_calls`, failed and retried calls included | The total Gemini bill, even with many fake accounts | Fallback turns into the picker (phase 3). Cards are still made, without a sentence ("coming later"); the next photo of that word once Gemini is available writes it |
 | Kill switches | `REGISTRATION_OPEN`, `GEMINI_ENABLED` env flags | Stopping abuse in one redeploy | 403 on signup (existing users still log in) / no Gemini calls at all, cards come without a sentence |
 | Gemini key | Restricted to the Generative Language API | A leaked key | |
-| Billing alerts | AWS Budgets; a Google Cloud budget alert | The last line | Email. Neither one stops spending on its own, which is why the app-level cap exists. |
+| Billing alerts | AWS Budgets ($40/month for the Igeo Cards account, credits excluded: emails at 50/80/100% of actual and 100% of forecast); a Google Cloud budget alert | The last line | Email. Neither one stops spending on its own, which is why the app-level cap exists. |
 
 Details:
 
@@ -149,7 +149,8 @@ Details:
 
 | Area | Decision |
 | --- | --- |
-| Network | Security group allows 80 and 443 only. No SSH port: admin access goes through SSM Session Manager. Postgres and the model service have no published ports. |
+| Network | Security group allows 80 and 443 only. No SSH port: admin access goes through SSM Session Manager. Postgres and the model service have no published ports. One instance in the account's default VPC, in `ap-northeast-2a`. |
+| Server | Ubuntu 24.04 (Docker and the compose plugin come from Ubuntu's own repositories, the SSM agent is preinstalled, and it matches the dev laptop). IMDSv2 only, with a hop limit of 2 so the API container can reach the instance role. Encrypted gp3 disk. Terraform ignores newer images (`ignore_changes = [ami]`) and refuses to destroy the instance (`prevent_destroy`) while Postgres lives on its disk; security patches come from Ubuntu's unattended upgrades. |
 | IAM | Instance role: S3 on this bucket, ECR pull, SSM agent. Deploy role (GitHub OIDC, this repo's `main` only): ECR push and `ssm:SendCommand` on this instance. No long-lived AWS keys anywhere. |
 | Secrets | SSM Parameter Store (SecureString), created by hand, read at deploy time into an env file with mode 600. Never in Terraform state, images or the repo. CI runs gitleaks. |
 | Uploads | Type checked by decoding, not by file extension. Pillow's decompression-bomb limit stays on. Every image is re-encoded, which also strips EXIF (GPS location). Size is capped at Nginx and in the API. |
@@ -172,7 +173,7 @@ Details:
 | **Out of memory on the box** (the classic single-server failure: Linux kills the biggest process, which may be Postgres) | CloudWatch agent memory metric, `docker stats` | Anything | Memory limit per container, a 2 GB swap file, and the `embed_words` job runs with its own limit. Instance size is chosen with the job running. |
 | **Disk full** (images, logs, Postgres) | CloudWatch disk alarm at 80% | Errors on upload or deploy | Docker log rotation (`max-size`), `docker image prune` on every deploy, ECR lifecycle policy, 30 GB gp3 volume |
 | Postgres data loss (volume, instance or mistake) | | | Nightly `pg_dump` to S3 plus daily EBS snapshots (Data Lifecycle Manager). **Target RPO: 24 h. Target RTO: about 2 h** (`terraform apply`, restore the dump, `embed_words`). Both are targets until the restore test in phase 4 measures them. |
-| EC2 instance or its availability zone fails | Route 53 health check alarm | Site down | Accepted single point of failure for the test period. Recovery: `terraform apply` builds a new instance, deploy, restore. |
+| EC2 instance or its availability zone fails | Route 53 health check alarm | Site down | Accepted single point of failure for the test period. Recovery: remove `prevent_destroy` in `ec2.tf`, `terraform apply` builds a new instance, deploy, restore. |
 | Bad deploy | Smoke test fails | Possibly a short outage | Roll back to the previous SHA; migrations are backward compatible |
 | TLS certificate not renewed | Route 53 health check (HTTPS) fails | Browser warning | Certbot renew timer; the uptime alarm catches it |
 | CPU credits run out (t3 is burstable) | `CPUCreditBalance` alarm | Slow site | Terraform sets `cpu_credits = "standard"`: the instance slows down instead of billing extra the way "unlimited" mode (the default) does. The alarm says when to resize. |

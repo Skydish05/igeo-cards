@@ -28,3 +28,11 @@ hf_cache/
 .idea/
 .DS_Store
 .~lock.*#
+
+# Terraform: provider downloads, local state, and the personal tfvars.
+# .terraform.lock.hcl IS committed: it pins the provider versions.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/terraform/terraform.tfvars

@@ -31,7 +31,12 @@ Update these as they become real; keep them accurate.
 - Test: `pytest -q` (DB tests use a separate `igeo_test` database, created and migrated automatically)
 - Secret scan, the same check CI runs (scans the git history; `.env` is git-ignored, so not scanned): `docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner`
 - Lint the GitHub workflows: `docker run --rm -v "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12`
-- CI (`.github/workflows/ci.yml`) runs lint, tests, both image builds and the secret scan on every push to `main` and every pull request
+- CI (`.github/workflows/ci.yml`) runs lint, tests, both image builds, the secret scan and `terraform fmt -check` / `validate` on every push to `main` and every pull request
+- AWS sign-in (Builder ID, short-lived credentials; see `docs/AWS_SETUP.md`): `aws login --profile igeo` (the Igeo Cards account, where everything is built) or `--profile igeo-mgmt` (the org's management account, read-only use)
+- Terraform, in `infra/terraform/` (state in S3; `terraform.tfvars` is git-ignored, copy `terraform.tfvars.example`; the provider refuses any account but Igeo Cards):
+  `AWS_PROFILE=igeo terraform -chdir=infra/terraform init`, then `plan -out=x.tfplan`, read it, then `apply x.tfplan`.
+  Format and check like CI: `terraform -chdir=infra/terraform fmt -check -recursive && terraform -chdir=infra/terraform validate`
+- Shell on the server (no SSH): `aws ssm start-session --profile igeo --target $(terraform -chdir=infra/terraform output -raw instance_id)` (needs the Session Manager plugin for the AWS CLI)
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)
 - Run model service locally: `uvicorn model_service.main:app --port 8001`
