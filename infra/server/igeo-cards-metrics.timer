@@ -1,0 +1,11 @@
+[Unit]
+Description=Send Igeo Cards server metrics to CloudWatch every 5 minutes
+
+[Timer]
+# Every 5 minutes on the clock; the alarms use 10-minute periods, so one
+# late or failed run doesn't leave a period empty.
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

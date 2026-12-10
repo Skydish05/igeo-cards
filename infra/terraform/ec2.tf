@@ -59,7 +59,7 @@ resource "aws_instance" "app" {
 
   # t3 is burstable. "unlimited" (the default) bills extra when the CPU
   # credits run out; "standard" slows the box down instead. The CPU credit
-  # alarm (hardening item) says when to resize.
+  # alarm (monitoring.tf) says when to resize.
   credit_specification {
     cpu_credits = "standard"
   }

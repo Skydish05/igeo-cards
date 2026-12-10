@@ -1,0 +1,21 @@
+# Runs put_metrics.py once; igeo-cards-metrics.timer starts it every 5 minutes.
+# Installed by bootstrap.sh. It runs from the repo checkout, so a deploy
+# updates the script too.
+[Unit]
+Description=Send Igeo Cards server metrics to CloudWatch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The metric and certificate checks need no privileges: a throwaway user that
+# can't write anywhere. Credentials come from the instance role (IMDS).
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+Environment=AWS_DEFAULT_REGION=ap-northeast-2
+Environment=IGEO_DOMAIN=igeocards.com
+ExecStart=/usr/bin/python3 -I /opt/igeo-cards/repo/infra/server/put_metrics.py
+TimeoutStartSec=60

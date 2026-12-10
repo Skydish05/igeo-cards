@@ -42,4 +42,12 @@ docker exec igeo-cards-nginx-1 nginx -s reload
 EOF
 chmod 755 "$hook"
 
+# Disk, memory and certificate metrics for the CloudWatch alarms
+# (put_metrics.py says why not the CloudWatch agent).
+for unit in igeo-cards-metrics.service igeo-cards-metrics.timer; do
+    install -m 644 "/opt/igeo-cards/repo/infra/server/$unit" "/etc/systemd/system/$unit"
+done
+systemctl daemon-reload
+systemctl enable --now igeo-cards-metrics.timer
+
 echo "bootstrap done"

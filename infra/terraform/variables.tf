@@ -10,7 +10,7 @@ variable "allowed_account_ids" {
 }
 
 variable "alert_email" {
-  description = "Where budget alerts go. Set in terraform.tfvars (git-ignored): personal, not secret."
+  description = "Where budget and monitoring alerts go. Set in terraform.tfvars (git-ignored): personal, not secret."
   type        = string
 
   # A forgotten placeholder would create a budget that alerts nobody.

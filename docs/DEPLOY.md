@@ -7,7 +7,7 @@ How the production stack gets onto the server.
 What runs where:
 - `infra/docker-compose.prod.yml`: Nginx, the API, the model service, Postgres, and the `embed_words` job, all on the one EC2 instance. Only Nginx publishes ports.
 - `infra/nginx/igeo-cards.conf`: HTTPS, the upload size cap and the per-IP limits.
-- `infra/server/bootstrap.sh`: swap, Docker log rotation, Certbot, boto3. Once per server.
+- `infra/server/bootstrap.sh`: swap, Docker log rotation, Certbot, boto3, and the metrics timer (`put_metrics.py` every 5 minutes, for the alarms). Once per server; safe to run again.
 - `infra/server/deploy.sh <sha>`: one deploy (or rollback) of a commit whose images are in ECR.
 
 Commands run from the repo root on your laptop, signed in with `aws login --profile igeo`. Nothing here needs SSH: server commands go through SSM `send-command`, and their output is in the console under Systems Manager → Run Command (or `aws ssm get-command-invocation`).
@@ -88,6 +88,24 @@ aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name A
 ```
 
 Ubuntu's `certbot.timer` renews twice a day when the certificate is near expiry, and the deploy hook from `bootstrap.sh` reloads Nginx.
+
+## 7. Alerts (once)
+
+`terraform apply` creates the alarms (`infra/terraform/monitoring.tf`) and two SNS email subscriptions, one in Seoul and one in us-east-1 for the uptime alarm. AWS sends a confirmation email for each to `alert_email`: **click both links**, or no alert is ever delivered. Check:
+
+```bash
+aws sns list-subscriptions --profile igeo --query 'Subscriptions[].SubscriptionArn'
+aws sns list-subscriptions --profile igeo --region us-east-1 --query 'Subscriptions[].SubscriptionArn'
+```
+
+`PendingConfirmation` means the link hasn't been clicked. On a server bootstrapped before the alarms existed, run `bootstrap.sh` again (step 3, after a deploy of the commit that added the metrics timer), then check the timer ran:
+
+```bash
+aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
+  --parameters 'commands=["systemctl list-timers igeo-cards-metrics.timer --no-pager","journalctl -u igeo-cards-metrics.service -n 5 --no-pager"]'
+```
+
+The disk, memory and certificate alarms show ALARM until the first metrics arrive (missing data counts as an alarm), then clear within an hour.
 
 ## GitHub setup (once)
 

@@ -68,6 +68,19 @@ data "aws_iam_policy_document" "instance" {
       "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssm_prefix}/*",
     ]
   }
+
+  # put_metrics.py sends disk, memory and certificate numbers. PutMetricData
+  # can't be limited to a resource, only to a namespace.
+  statement {
+    sid       = "PutServerMetrics"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = [local.metrics_namespace]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "instance" {

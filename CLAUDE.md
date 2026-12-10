@@ -40,6 +40,7 @@ Update these as they become real; keep them accurate.
 - Deploy: automatic on every push to `main` once CI passes (`.github/workflows/deploy.yml`, called by `ci.yml`). Roll back: `gh workflow run deploy.yml --repo Skydish05/igeo-cards --ref main -f sha=<full sha>`
 - Deploy by hand, if the workflow can't run (images must already be in ECR; first deploy and certificate steps in `docs/DEPLOY.md`):
   `aws ssm send-command --profile igeo --instance-ids <instance_id> --document-name AWS-RunShellScript --parameters 'commands=["bash /opt/igeo-cards/repo/infra/server/deploy.sh <sha>"]'`
+- Alarms that are firing (the uptime alarm lives in us-east-1): `aws cloudwatch describe-alarms --profile igeo --state-value ALARM --query 'MetricAlarms[].AlarmName'`, and again with `--region us-east-1`
 - Check the server scripts: `docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 infra/server/*.sh`
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)

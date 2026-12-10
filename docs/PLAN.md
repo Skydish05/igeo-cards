@@ -160,7 +160,7 @@ Only changes are listed; the existing routes stay.
 - Daily EBS snapshots through Data Lifecycle Manager, 7 kept
 - Security group: 80 and 443 only. No port 22: access goes through SSM Session Manager.
 - GitHub OIDC provider and a deploy role limited to pushing to ECR and sending SSM commands to this instance
-- Route 53 health check on `/health`, and CloudWatch alarms for disk, memory and CPU credits, all emailing through SNS
+- Route 53 health check on `/health`, and CloudWatch alarms for disk, memory, CPU credits, EC2 status checks and certificate expiry, all emailing through SNS
 - AWS Budgets alert at a low monthly amount
 
 **Secrets** (Gemini key, JWT secret, Google client secret, DB password) live in SSM Parameter Store, created by hand, never in Terraform state or the repo. The deploy step writes them to an env file on the instance readable only by its owner.
@@ -231,9 +231,9 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [x] `ci.yml`: Ruff, pytest against `pgvector/pgvector:pg17`, both image builds, gitleaks over the full history; actions pinned to commits, Dependabot for the pins (moved ahead of Terraform: it needs no AWS)
 - [x] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert; add `terraform fmt -check` and `terraform validate` to `ci.yml`
 - [x] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
-- [ ] Single-box hardening: memory limits, swap, log rotation, alarms, health check
+- [x] Single-box hardening: memory limits, swap, log rotation, alarms, health check (alarms in `monitoring.tf`; disk, memory and certificate metrics from `put_metrics.py`)
 - [x] `deploy.yml` with the `/health` smoke test
-- [ ] Test the camera upload from your phone over HTTPS
+- [x] Test the camera upload from your phone over HTTPS
 
 **Phase 3: Gemini fallback and a growing vocabulary**
 

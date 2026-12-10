@@ -175,12 +175,12 @@ Details:
 | Gemini model retired or repriced | Google's deprecation notices; errors | Fallback stops working | `GEMINI_MODEL` is configurable and `llm_calls` records the model. Re-run the eval before switching. The fast path keeps working without Gemini. |
 | Model service crashes or runs out of memory | Container healthcheck, Sentry | Low-confidence path for everyone (Gemini, if allowed) | `restart: unless-stopped`, a memory limit, and the API falls straight back to Gemini when the model service can't be reached (2 s connect timeout) |
 | Model service overloaded | Latency in logs | Slow uploads | Inference runs one request at a time (more threads on 2 vCPUs only thrash). If the wait would exceed 5 s it returns 503, and the API treats that like "service down". |
-| **Out of memory on the box** (the classic single-server failure: Linux kills the biggest process, which may be Postgres) | CloudWatch agent memory metric, `docker stats` | Anything | Memory limit per container, a 2 GB swap file, and the `embed_words` job runs with its own limit. Instance size is chosen with the job running. |
-| **Disk full** (images, logs, Postgres) | CloudWatch disk alarm at 80% | Errors on upload or deploy | Docker log rotation (`max-size`), `docker image prune` on every deploy, ECR lifecycle policy, 30 GB gp3 volume |
+| **Out of memory on the box** (the classic single-server failure: Linux kills the biggest process, which may be Postgres) | Memory alarm: over 90% for 20 minutes (`put_metrics.py`); `docker stats` | Anything | Memory limit per container, a 2 GB swap file, and the `embed_words` job runs with its own limit. Instance size is chosen with the job running. |
+| **Disk full** (images, logs, Postgres) | Disk alarm at 80% (`put_metrics.py`) | Errors on upload or deploy | Docker log rotation (`max-size`), `docker image prune` on every deploy, ECR lifecycle policy, 30 GB gp3 volume |
 | Postgres data loss (volume, instance or mistake) | | | Nightly `pg_dump` to S3 plus daily EBS snapshots (Data Lifecycle Manager). **Target RPO: 24 h. Target RTO: about 2 h** (`terraform apply`, restore the dump, `embed_words`). Both are targets until the restore test in phase 4 measures them. |
-| EC2 instance or its availability zone fails | Route 53 health check alarm | Site down | Accepted single point of failure for the test period. Recovery: remove `prevent_destroy` in `ec2.tf`, `terraform apply` builds a new instance, deploy, restore. |
+| EC2 instance or its availability zone fails | Route 53 health check alarm, EC2 status check alarm | Site down | Failed host hardware: EC2's simplified automatic recovery (on by default for t3) moves the instance, keeping its disk and Elastic IP. A lost availability zone is an accepted single point of failure for the test period. Recovery: remove `prevent_destroy` in `ec2.tf`, `terraform apply` builds a new instance, deploy, restore. |
 | Bad deploy | Smoke test fails | Possibly a short outage | Roll back to the previous SHA; migrations are backward compatible |
-| TLS certificate not renewed | Route 53 health check (HTTPS) fails | Browser warning | Certbot renew timer; the uptime alarm catches it |
+| TLS certificate not renewed | Certificate alarm at under 14 days left (`put_metrics.py`). Route 53's HTTPS check doesn't validate certificates, so it would keep passing. | Browser warning | Certbot's timer renews 30 days before expiry. Let's Encrypt no longer emails expiry warnings, so the alarm is the only warning. |
 | CPU credits run out (t3 is burstable) | `CPUCreditBalance` alarm | Slow site | Terraform sets `cpu_credits = "standard"`: the instance slows down instead of billing extra the way "unlimited" mode (the default) does. The alarm says when to resize. |
 | Secret leak | gitleaks, Google/AWS alerts | | Rotate in SSM Parameter Store and redeploy; the Gemini key only works for the Gemini API |
 | Hugging Face Hub down at startup | Model service never becomes healthy | Fast path down | Weights cached in a volume; the model revision is pinned to a commit hash so a redeploy can't pull different weights |
@@ -188,7 +188,7 @@ Details:
 | Review queue never reviewed | Dashboard shows the queue size | Badges stay | Part of the weekly routine; the dashboard number makes it visible |
 | Clock and timezone bugs in limits | Tests | Limits reset at the wrong time | All timestamps are `timestamptz`; the KST day boundary is computed in one function with tests |
 
-**Monitoring at a glance:** Sentry (both services), JSON logs with a request ID that follows a request through API, model service and Gemini calls, a Route 53 health check on `/health` with a CloudWatch alarm (Route 53 health check metrics live in `us-east-1`, so the alarm is created there), and alarms for disk, memory and CPU credits. All alerts go to one email address through SNS.
+**Monitoring at a glance** (`infra/terraform/monitoring.tf`): a Route 53 HTTPS health check on `/health` every 30 seconds, with its alarm in `us-east-1` because Route 53 publishes health check metrics only there; EC2 status check and CPU credit alarms; and disk, memory and certificate-expiry alarms fed by `infra/server/put_metrics.py`. A systemd timer runs that script every 5 minutes instead of the CloudWatch agent, which would be a separate download and a resident daemon using memory on the box where memory is scarce. Those three alarms treat missing data as an alarm, so a reporter that stopped doesn't look like a healthy server. Every alarm emails when it fires and when it clears, through SNS (one topic per region). Still to come in phase 4: Sentry (both services) and JSON logs with a request ID that follows a request through the API, model service and Gemini calls.
 
 ## 8. Costs
 
@@ -204,12 +204,13 @@ All prices are **estimates** for Seoul (`ap-northeast-2`), on demand, checked on
 | Public IPv4 (Elastic IP) | $0.005/h | $3.65 |
 | EBS gp3, 30 GB | about $0.10/GB-month | about $3.00 |
 | EBS snapshots (incremental, 7 kept), ECR (lifecycle keeps the last 5 images), S3 | small | under $2 |
-| Route 53 hosted zone and one health check | about $0.50 each (verify) | about $1 |
+| Route 53 hosted zone ($0.50) and one HTTPS health check ($0.50, plus $1.00 for HTTPS) | list prices | $2.00 |
 | Data transfer out | well within AWS's monthly free allowance at this scale | $0 |
 | Domain | depends on the TLD | about $1-2 |
-| Sentry (free plan), SSM Parameter Store (standard), CloudWatch (a few alarms) | | $0 |
-| **Total with t3.medium** | | **about $48-50** |
-| **Total with t3.small** | | **about $29-31** |
+| CloudWatch: 4 custom metrics from `put_metrics.py` | $0.30 per metric | $1.20 |
+| Sentry (free plan), SSM Parameter Store (standard), CloudWatch alarms (6, within the 10 free) | | $0 |
+| **Total with t3.medium** | | **about $50-52** |
+| **Total with t3.small** | | **about $31-33** |
 
 The instance is most of the bill, which is why phase 1 measured memory before choosing a size: the model service went from about 1.7 GB to about 750 MB peak (open question 3). New AWS accounts (opened after July 15, 2025) get $100 in credits plus up to $100 more, under a 6-month free plan ([AWS](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)). This account started on that Free plan and was upgraded to the Paid plan on 2026-12-10, because the Free plan can't register a domain. Its remaining credits carried over and are held by the management account, which pays for the whole organization. **There is no hard spend cap:** activating advanced features (open question 2) removed the project spend limit, so an AWS Budgets alert, created first by Terraform, is the only cost guard.
 
@@ -287,6 +288,7 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 - EC2 Seoul prices: [t3.medium](https://aws-pricing.com/t3.medium.html), [t3.small](https://aws-pricing.com/t3.small.html), [t4g.small](https://aws-pricing.com/t4g.small.html), [Seoul region](https://aws-pricing.com/ap-northeast-2.html)
 - [AWS public IPv4 charge](https://aws.amazon.com/blogs/aws/new-aws-public-ipv4-address-charge-public-ip-insights)
 - [EBS gp3 in Seoul](https://www.blinkops.com/blog/gp2-to-gp3-migration)
+- [Route 53 pricing](https://aws.amazon.com/route53/pricing/) and [FAQ: HTTPS health checks don't validate certificates](https://aws.amazon.com/route53/faqs/) (checked 2026-12-11)
 - [AWS Free Tier credits for new accounts](https://aws.amazon.com/about-aws/whats-new/2025/07/aws-free-tier-credits-month-free-plan/)
 - [Gemini API pricing (official)](https://ai.google.dev/gemini-api/docs/pricing), [Gemini 3.5 Flash-Lite rates (third party)](https://www.aipricing.guru/models/gemini-3-5-flash-lite/)
 - [Gemini media resolution and image tokens](https://ai.google.dev/gemini-api/docs/media-resolution)
