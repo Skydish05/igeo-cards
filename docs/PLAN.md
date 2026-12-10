@@ -150,7 +150,7 @@ Only changes are listed; the existing routes stay.
 
 ## Infrastructure and deployment
 
-**By hand, once:** enable MFA on the root user, create an admin user (IAM Identity Center), create the S3 bucket for Terraform state, and buy a domain. Region: Seoul (`ap-northeast-2`).
+**By hand, once** (steps in [AWS_SETUP.md](AWS_SETUP.md)): enable MFA on the root user, create an admin IAM user with MFA, create the S3 bucket for Terraform state, and buy a domain. Region: Seoul (`ap-northeast-2`). The admin is an IAM user, not IAM Identity Center: giving an Identity Center user account access needs AWS Organizations, which a Free-plan account can't join without upgrading. The CLI signs in with `aws login` (short-lived credentials), so there are no access keys.
 
 **Terraform (`infra/terraform/`)**, with state in S3 (`use_lockfile = true`):
 
@@ -227,7 +227,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 **Phase 2: first deploy**
 
 - [x] Limits before the URL is public: `llm_calls` written by every Gemini call (moved up from phase 3: the global cap counts it), per-user daily uploads, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
-- [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain
+- [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
 - [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert
 - [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
 - [ ] Single-box hardening: memory limits, swap, log rotation, alarms, health check
