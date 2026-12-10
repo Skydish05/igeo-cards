@@ -43,7 +43,9 @@ An account opened before July 15, 2025 has the older free tier and is already pa
 
 - [ ] Note which one you have: Free plan, Paid plan, or older account. It answers open question 2 in `ARCHITECTURE.md`, and it decides how urgent the budget alert in the Terraform item is.
 
-In the console, set the region selector (top right) to **Asia Pacific (Seoul) ap-northeast-2**. IAM and domain registration are global and ignore it; S3 and everything Terraform creates do not.
+**Region: Asia Pacific (Sydney) ap-southeast-2.** The Free plan account is limited to the one region AWS assigned it, and this account got Sydney. Opening Seoul shows "Asia Pacific (Seoul) region unavailable" until the plan is upgraded and "advanced features" are activated. We decided (2026-12-10) to stay on the Free plan and build in Sydney rather than upgrade early. Moving regions later means rebuilding and migrating the data, so plan on staying in Sydney after the upgrade too.
+
+The console stays in the region you used last. If it shows another one, open https://ap-southeast-2.console.aws.amazon.com/console/home?region=ap-southeast-2. IAM and domain registration are global and ignore the region; S3 and everything Terraform creates do not.
 
 ## 2. Secure the root user
 
@@ -73,7 +75,7 @@ In the IAM console:
 ## 4. Sign in from the CLI
 
 ```bash
-aws configure set region ap-northeast-2
+aws configure set region ap-southeast-2
 ```
 
 ```bash
@@ -99,7 +101,7 @@ STATE_BUCKET="igeo-cards-tfstate-$(openssl rand -hex 4)"
 ```
 
 ```bash
-aws s3api create-bucket --bucket "$STATE_BUCKET" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2
+aws s3api create-bucket --bucket "$STATE_BUCKET" --region ap-southeast-2 --create-bucket-configuration LocationConstraint=ap-southeast-2
 ```
 
 ```bash

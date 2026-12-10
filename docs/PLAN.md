@@ -150,7 +150,7 @@ Only changes are listed; the existing routes stay.
 
 ## Infrastructure and deployment
 
-**By hand, once** (steps in [AWS_SETUP.md](AWS_SETUP.md)): enable MFA on the root user, create an admin IAM user with MFA, create the S3 bucket for Terraform state, and buy a domain. Region: Seoul (`ap-northeast-2`). The admin is an IAM user, not IAM Identity Center: giving an Identity Center user account access needs AWS Organizations, which a Free-plan account can't join without upgrading. The CLI signs in with `aws login` (short-lived credentials), so there are no access keys.
+**By hand, once** (steps in [AWS_SETUP.md](AWS_SETUP.md)): enable MFA on the root user, create an admin IAM user with MFA, create the S3 bucket for Terraform state, and buy a domain. Region: Sydney (`ap-southeast-2`), because the Free plan account is limited to the region AWS assigned it (ARCHITECTURE.md open question 2). The admin is an IAM user, not IAM Identity Center: giving an Identity Center user account access needs AWS Organizations, which a Free-plan account can't join without upgrading. The CLI signs in with `aws login` (short-lived credentials), so there are no access keys.
 
 **Terraform (`infra/terraform/`)**, with state in S3 (`use_lockfile = true`):
 

@@ -52,7 +52,9 @@ class Settings(BaseSettings):
     # at startup, not fail a user's first upload. AWS credentials are not config:
     # boto3 finds them itself (the EC2 instance role in production, ~/.aws locally).
     s3_bucket: str
-    aws_region: str = "ap-northeast-2"
+    # Sydney, not Seoul: the Free plan account can only use the region AWS
+    # assigned it (docs/ARCHITECTURE.md, open question 2).
+    aws_region: str = "ap-southeast-2"
 
     gemini_api_key: SecretStr
     # An env var, so a model retirement or a cheaper model is a config change.

@@ -90,7 +90,7 @@
   <!-- ============ AWS region ============ -->
   <rect x="290" y="130" width="770" height="592" rx="22" fill="#fffaf3" stroke="#f8cf98" stroke-width="1.5"/>
   <rect x="310" y="142" width="214" height="26" rx="13" fill="#f59e0b"/>
-  <text x="417" y="159.5" class="pill" text-anchor="middle">AWS · Seoul · ap-northeast-2</text>
+  <text x="417" y="159.5" class="pill" text-anchor="middle">AWS · Sydney · ap-southeast-2</text>
   <rect x="534" y="142" width="132" height="26" rx="13" fill="#ffffff" stroke="#f8cf98"/>
   <text x="600" y="159" class="chip" fill="#b45309" text-anchor="middle">managed by Terraform</text>
 
