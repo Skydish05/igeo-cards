@@ -7,7 +7,7 @@ from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from model_service.embedder import Embedder, SiglipImageEmbedder, prepare_image
+from model_service.embedder import Embedder, SiglipImageEmbedder, model_key, prepare_image
 
 
 class Settings(BaseSettings):
@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     # Apache-2.0 on the Hub. openai/clip-* has no license tag and its model card
     # puts deployed use out of scope, which rules it out for a deployed app.
     model_id: str = "google/siglip2-base-patch16-224"
+    # A Hub commit, not "main": a new upload to the model repo can't change the
+    # weights under a running deploy. Word and photo embeddings only match when
+    # they come from identical weights, so the revision is part of the model's
+    # identity (model_key) and changing it makes embed_words re-embed every word.
+    model_revision: str = "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
+
+    @property
+    def model_key(self) -> str:
+        return model_key(self.model_id, self.model_revision)
 
 
 class EmbedResponse(BaseModel):
@@ -34,7 +43,8 @@ class EmbedResponse(BaseModel):
 
 
 def build_embedder() -> Embedder:
-    return SiglipImageEmbedder(Settings().model_id)
+    settings = Settings()
+    return SiglipImageEmbedder(settings.model_id, settings.model_revision)
 
 
 def create_app(embedder_factory: Callable[[], Embedder] = build_embedder) -> FastAPI:

@@ -85,3 +85,25 @@ def test_classify_is_gone(client):
     response = client.post("/classify", files={"file": ("cup.png", image_bytes(), "image/png")})
 
     assert response.status_code == 404
+
+
+def test_model_revision_is_a_pinned_commit():
+    from model_service.main import Settings
+
+    settings = Settings(_env_file=None)
+    # A 40-character Hub commit, never a branch name like "main" that moves.
+    assert len(settings.model_revision) == 40
+    assert int(settings.model_revision, 16) >= 0
+    assert settings.model_key == f"{settings.model_id}@{settings.model_revision}"
+
+
+def test_build_embedder_loads_the_pinned_revision(monkeypatch):
+    import model_service.main as main
+
+    calls = []
+    monkeypatch.setattr(main, "SiglipImageEmbedder", lambda *args: calls.append(args))
+    monkeypatch.setenv("MODEL_REVISION", "a" * 40)
+
+    main.build_embedder()
+
+    assert calls == [("google/siglip2-base-patch16-224", "a" * 40)]

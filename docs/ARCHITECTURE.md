@@ -84,7 +84,7 @@ Design points:
 3. The admin queue (`/admin/words`) shows unverified words with their photos. The admin can approve (optionally after editing), merge into an existing word, or reject.
 4. After review, `embed_words` embeds the newly verified words. From then on the fast path recognizes them, and the fallback rate for that object drops to zero.
 
-`embedding_model` is stored with each vector, and the query only matches rows whose model is the current one. Changing the model id makes the job re-embed everything, and the fast path never compares vectors from two different models.
+`embedding_model` is stored with each vector as `model_id@revision` (for example `google/siglip2-base-patch16-224@75de2d55…`), and the query only matches rows whose key is the current one. The revision is a pinned Hub commit (`MODEL_REVISION`), so a new upload to the model repository can't silently change the weights under a deploy. Changing the model id or the revision makes the job re-embed everything, and the fast path never compares vectors from two different sets of weights. Between the model service restarting with a new key and `embed_words` finishing during a deploy, no word matches, so photos take the low-confidence path.
 
 ### 3.3 Sign-in and sessions
 

@@ -40,8 +40,13 @@ class Embedder(Protocol):
         ...
 
 
+def model_key(model_id: str, revision: str) -> str:
+    """The identity stored with every embedding: the model and its exact weights."""
+    return f"{model_id}@{revision}"
+
+
 class SiglipImageEmbedder:
-    def __init__(self, model_id: str) -> None:
+    def __init__(self, model_id: str, revision: str) -> None:
         # Imported here so the API, tests and CI can import this module without
         # installing torch (hundreds of MB).
         import torch
@@ -50,16 +55,19 @@ class SiglipImageEmbedder:
         from transformers.utils import cached_file
 
         self._torch = torch
-        self.model_id = model_id
-        self.processor = AutoImageProcessor.from_pretrained(model_id)
+        # Reported with every embedding; the API only compares it with words
+        # embedded under the same key.
+        self.model_id = model_key(model_id, revision)
+        self.processor = AutoImageProcessor.from_pretrained(model_id, revision=revision)
         # transformers lists the checkpoint's text weights as UNEXPECTED while
         # loading: that's this class skipping the text half, as intended.
-        self.model = SiglipVisionModel.from_pretrained(model_id).eval()
+        self.model = SiglipVisionModel.from_pretrained(model_id, revision=revision).eval()
 
         # The scale and bias belong to the joint model, not the image tower, so
         # SiglipVisionModel doesn't load them. Reading two numbers straight from
         # the weights file (already downloaded above) avoids loading the text half.
-        with safe_open(cached_file(model_id, "model.safetensors"), "pt") as weights:
+        weights_file = cached_file(model_id, "model.safetensors", revision=revision)
+        with safe_open(weights_file, "pt") as weights:
             # Stored as a log, like CLIP's temperature; the model uses exp() of it.
             self.logit_scale = math.exp(weights.get_tensor("logit_scale").item())
             self.logit_bias = weights.get_tensor("logit_bias").item()

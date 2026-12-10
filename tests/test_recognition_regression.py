@@ -44,7 +44,10 @@ def baseline() -> dict:
 
 @pytest.fixture(scope="module")
 def models(baseline: dict):
-    model_id = Settings().model_id
+    settings = Settings()
+    model_id, revision = settings.model_id, settings.model_revision
+    # The baseline names the model only; it was made before the revision was
+    # pinned, from the same Hub commit (unchanged since February 2025).
     if model_id != baseline["model"]:
         pytest.fail(
             f"The baseline was made with {baseline['model']}, but MODEL_ID is {model_id}.",
@@ -52,7 +55,10 @@ def models(baseline: dict):
         )
     try:
         # torch and transformers are imported here, when the model loads.
-        return SiglipImageEmbedder(model_id), lambda: SiglipTextEncoder(model_id)
+        return (
+            SiglipImageEmbedder(model_id, revision),
+            lambda: SiglipTextEncoder(model_id, revision),
+        )
     except ImportError as exc:
         # Fail, not skip: this test only runs when asked for, so missing
         # dependencies are a setup mistake to report, not a reason to pass.

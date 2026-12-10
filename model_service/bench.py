@@ -118,7 +118,7 @@ def main() -> None:
 
     settings = Settings()
     start = time.perf_counter()
-    embedder = SiglipImageEmbedder(settings.model_id)
+    embedder = SiglipImageEmbedder(settings.model_id, settings.model_revision)
     load_s = time.perf_counter() - start
     peak_after_load = peak_rss_mb()
 
@@ -135,7 +135,7 @@ def main() -> None:
     summary = summarize(latencies_ms)
     rss_now = current_rss_mb()
     rows = [
-        ("model", settings.model_id),
+        ("model", settings.model_key),
         ("photos x repeat", f"{len(photos)} x {args.repeat}"),
         ("torch threads", str(torch.get_num_threads())),
         ("CPU", cpu_name()),

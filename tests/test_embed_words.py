@@ -122,3 +122,30 @@ def test_encodes_in_batches(db_session: Session):
 )
 def test_accepts_the_api_database_url(url: str, expected: str):
     assert psycopg_url(url) == expected
+
+
+def test_job_stores_the_model_and_revision_as_the_key(monkeypatch):
+    # Words must carry the same key the model service reports for photos,
+    # or recognition would match nothing after a deploy.
+    import model_service.embed_words as job
+
+    seen = {}
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_embed(conn, model_key, load_encoder):
+        seen["key"] = model_key
+        return 0
+
+    monkeypatch.setenv("MODEL_REVISION", "b" * 40)
+    monkeypatch.setattr(job.psycopg, "connect", lambda *a, **k: FakeConnection())
+    monkeypatch.setattr(job, "embed_missing_words", fake_embed)
+
+    job.main()
+
+    assert seen["key"] == "google/siglip2-base-patch16-224@" + "b" * 40
