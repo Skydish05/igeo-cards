@@ -226,7 +226,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 2: first deploy**
 
-- [ ] Limits before the URL is public: `llm_calls` written by every Gemini call (moved up from phase 3: the global cap counts it), per-user daily uploads, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
+- [x] Limits before the URL is public: `llm_calls` written by every Gemini call (moved up from phase 3: the global cap counts it), per-user daily uploads, the global daily Gemini cap, 429 with `Retry-After`, and the `REGISTRATION_OPEN` / `GEMINI_ENABLED` kill switches
 - [ ] AWS by hand: root MFA, admin user, Terraform state bucket, domain
 - [ ] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert
 - [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand

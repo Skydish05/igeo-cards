@@ -1,6 +1,7 @@
 """The words cache: one generated card per object label, shared by every user."""
 
 import csv
+from collections.abc import Callable
 from pathlib import Path
 
 import anyio.from_thread
@@ -61,11 +62,20 @@ def _is_current(word: Word, entry: VocabEntry) -> bool:
 
 
 def get_or_create_word(
-    db: Session, vocab: Vocabulary, label_en: str, llm: LLMClient, *, user_id: int | None
+    db: Session,
+    vocab: Vocabulary,
+    label_en: str,
+    llm: LLMClient,
+    *,
+    user_id: int | None,
+    llm_available: Callable[[], bool],
 ) -> Word:
     """Return the cached word for a label, generating its example sentence on a miss.
 
     Every LLM call made for it is saved to llm_calls under `user_id`.
+    `llm_available` is asked only on a miss, so cached cards cost no extra query.
+    When it says no (Gemini switched off, or the daily cap reached), the word is
+    returned without a sentence; the next miss with Gemini available writes it.
 
     Must run in a worker thread (a sync FastAPI route): the async LLM call is sent
     back to the event loop with anyio.from_thread.run.
@@ -77,6 +87,14 @@ def get_or_create_word(
 
     word = db.scalar(select(Word).where(Word.label_en == entry.label_en))
     if word is not None and _is_current(word, entry):
+        return word
+
+    if not llm_available():
+        # Still a card, just without a sentence ("coming later" on the page):
+        # recognition and the vocabulary don't depend on Gemini. A stale sentence
+        # is cleared rather than kept, since it was written for another word.
+        word = _upsert_word(db, entry, example=None)
+        db.commit()
         return word
 
     # End the read transaction before the slow LLM call, so this request doesn't
@@ -93,12 +111,20 @@ def get_or_create_word(
         save_calls(db, recorder.calls, LlmPurpose.SENTENCE, user_id)
         db.commit()
 
+    word = _upsert_word(db, entry, example=card.example)
+    # Committed now, apart from the photo and card: the LLM call is already paid
+    # for, and the cached word stays useful even if a later step fails.
+    db.commit()
+    return word
+
+
+def _upsert_word(db: Session, entry: VocabEntry, example: str | None) -> Word:
     # Vocabulary fields come from the CSV entry, never from the LLM (rule 1).
     values = {
         "korean": entry.korean,
         "romanization": entry.romanization,
         "topik_level": entry.topik_level,
-        "example": card.example,
+        "example": example,
         "source": WordSource.SEED,
     }
     # An upsert instead of a plain INSERT: two users photographing a new object at
@@ -111,8 +137,4 @@ def get_or_create_word(
         .returning(Word)
     )
     # populate_existing refreshes a stale Word already loaded in this session.
-    word = db.scalars(stmt, execution_options={"populate_existing": True}).one()
-    # Committed now, apart from the photo and card: the LLM call is already paid
-    # for, and the cached word stays useful even if a later step fails.
-    db.commit()
-    return word
+    return db.scalars(stmt, execution_options={"populate_existing": True}).one()

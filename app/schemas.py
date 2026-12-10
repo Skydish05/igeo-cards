@@ -48,7 +48,9 @@ class CardOut(BaseModel):
     korean: str
     romanization: str
     topik_level: int
-    example: str
+    # None when Gemini is switched off or today's cap is used up; the page shows
+    # "coming later" and the next photo of the word after that writes it.
+    example: str | None
     # The model's raw score for this label. Returned for clients and debugging but
     # not shown on the page: SigLIP scores are independent probabilities, so a
     # correct guess can score 0.01 and would read as "1% sure". None when the user

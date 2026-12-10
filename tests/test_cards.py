@@ -363,6 +363,90 @@ def test_unrecognized_photos_count_but_labeling_one_does_not(
     assert upload(client, headers).status_code == 429
 
 
+# --- No sentence when Gemini is off or today's cap is used up ---
+
+
+def configure(client: TestClient, **settings) -> None:
+    updated = get_settings().model_copy(update=settings)
+    client.app.dependency_overrides[get_settings] = lambda: updated
+
+
+def test_with_gemini_switched_off_the_card_comes_without_a_sentence(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    configure(client, gemini_enabled=False)
+
+    response = upload(client, auth_headers(client))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert (body["korean"], body["example"]) == ("컵", None)
+    assert fakes.llm.calls == 0
+    assert llm_calls(db_session) == []
+
+
+def test_at_the_daily_cap_new_words_get_no_sentence(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    configure(client, gemini_daily_cap=1)
+    headers = auth_headers(client)
+
+    first = upload(client, headers).json()  # cup: the one call allowed today
+    fakes.recognizer.label = "id card"
+    second = upload(client, headers).json()
+
+    assert first["example"] == "컵에 물이 있어요."
+    assert (second["korean"], second["example"]) == ("신분증", None)
+    assert fakes.llm.calls == 1
+    assert len(llm_calls(db_session)) == 1
+
+
+def test_the_sentence_is_written_once_gemini_is_back(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    configure(client, gemini_enabled=False)
+    assert upload(client, headers).json()["example"] is None
+
+    configure(client, gemini_enabled=True)
+    again = upload(client, headers)
+
+    assert again.status_code == 200  # the same card as before...
+    assert again.json()["example"] == "컵에 물이 있어요."  # ...now with its sentence
+    assert count(db_session, Word) == 1
+
+
+def test_a_stale_sentence_is_cleared_rather_than_shown_while_gemini_is_off(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    # Cached before the CSV changed 학생증 to 신분증; the old sentence uses the old word.
+    db_session.add(
+        Word(
+            label_en="id card",
+            korean="학생증",
+            romanization="haksaengjeung",
+            topik_level=2,
+            example="학생증이 있어요.",
+        )
+    )
+    db_session.flush()
+    configure(client, gemini_enabled=False)
+    fakes.recognizer.label = "id card"
+
+    body = upload(client, auth_headers(client)).json()
+
+    assert (body["korean"], body["example"]) == ("신분증", None)
+
+
+def test_htmx_card_without_a_sentence_says_it_is_coming(client: TestClient, fakes: SimpleNamespace):
+    configure(client, gemini_enabled=False)
+
+    response = upload(client, auth_headers(client) | {"HX-Request": "true"})
+
+    assert "Example sentence coming later" in response.text
+    assert "Listen to the sentence" not in response.text
+
+
 # --- llm_calls: every Gemini request is recorded (CLAUDE.md rule 10) ---
 
 

@@ -47,8 +47,8 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 | "This is wrong" feedback | ✅ Built |
 | Browser text-to-speech for the word and sentence | ✅ Built |
 | Dockerfiles and local Docker Compose | ✅ Built |
-| pgvector recognition, slimmer model service | ⏳ Phase 1 |
-| Daily limits, Terraform, CI/CD, first deploy on AWS | ⏳ Phase 2 |
+| Daily photo limit (429 with `Retry-After`), global daily Gemini cap, kill switches, every Gemini call logged to `llm_calls` | ✅ Built |
+| Terraform, CI/CD, first deploy on AWS | ⏳ Phase 2 |
 | Gemini vision fallback, translations, admin review queue | ⏳ Phase 3 |
 | Google sign-in, photo on the review card, PWA, account deletion | ⏳ Phase 4 |
 | Evaluation on about 50 labeled photos, usage dashboard | ⏳ Phase 5 |

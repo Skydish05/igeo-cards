@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, status
@@ -26,7 +27,12 @@ from app.services.cache import (
 )
 from app.services.card_generator import CardGenerationError, LLMClient, LLMError
 from app.services.images import MAX_UPLOAD_BYTES, ImageError, prepare_upload
-from app.services.limits import seconds_until_reset, upload_limit, uploads_today
+from app.services.limits import (
+    gemini_available,
+    seconds_until_reset,
+    upload_limit,
+    uploads_today,
+)
 from app.services.recognizer import Recognition, RecognitionError, Recognizer
 from app.services.storage import PhotoStorage, StorageError
 from app.templating import templates, wants_html
@@ -127,12 +133,21 @@ def _word_or_http_error(
     label_en: str,
     llm: LLMClient,
     user_id: int,
+    settings: Settings,
+    now: datetime,
     unknown: HTTPException,
 ) -> Word:
     """get_or_create_word with its errors mapped to HTTP. `unknown` differs per caller:
     a model label missing from the CSV is our bug (502), a user's pick is theirs (422)."""
     try:
-        return get_or_create_word(db, vocab, label_en, llm, user_id=user_id)
+        return get_or_create_word(
+            db,
+            vocab,
+            label_en,
+            llm,
+            user_id=user_id,
+            llm_available=lambda: gemini_available(db, settings, now),
+        )
     except UnknownLabelError as exc:
         raise unknown from exc
     except (CardGenerationError, LLMError) as exc:
@@ -240,6 +255,8 @@ def create_card_from_photo(
         recognition.label_en,
         llm,
         user.id,
+        settings,
+        now,
         unknown=HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Recognized object is not in the vocabulary"
         ),
@@ -279,6 +296,8 @@ def label_photo(
     db: DbSession,
     vocab: Annotated[Vocabulary, Depends(get_vocabulary)],
     llm: Annotated[LLMClient, Depends(get_llm)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    now: Now,
 ) -> CardOut | Response:
     """Make the card for a photo the model couldn't recognize, from the user's pick."""
     mine = select(Photo).where(Photo.id == photo_id, Photo.user_id == user.id)
@@ -298,6 +317,8 @@ def label_photo(
         body.label_en,
         llm,
         user.id,
+        settings,
+        now,
         unknown=HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown word"),
     )
 

@@ -132,8 +132,8 @@ Limits come in layers. Each layer protects something different, and each fails s
 | Nginx | `client_max_body_size 6m` | Memory, disk | 413. Nginx's default is 1 MB, which would reject ordinary phone photos. |
 | API, per user | 30 uploads per KST day (`USER_DAILY_UPLOADS`; `users.daily_quota` overrides it for one user) | Model-service CPU, S3 | 429 with `Retry-After` set to KST midnight. Checked before the file is read; photos the model couldn't recognize count, picking a word for one doesn't |
 | API, per user | 10 Gemini fallbacks per KST day (`USER_DAILY_FALLBACKS`) | Gemini cost from one account | The fast path still works; low scores get the picker with a "smart recognition is used up for today" note |
-| API, global | 500 Gemini calls per KST day (`GEMINI_DAILY_CAP`), counted from `llm_calls` | The total Gemini bill, even with many fake accounts | Fallback turns into the picker; sentences wait until the next day |
-| Kill switches | `REGISTRATION_OPEN`, `GEMINI_ENABLED` env flags | Stopping abuse in one redeploy | New signups refused / no Gemini calls at all |
+| API, global | 500 Gemini calls per KST day (`GEMINI_DAILY_CAP`), counted from `llm_calls`, failed and retried calls included | The total Gemini bill, even with many fake accounts | Fallback turns into the picker (phase 3). Cards are still made, without a sentence ("coming later"); the next photo of that word once Gemini is available writes it |
+| Kill switches | `REGISTRATION_OPEN`, `GEMINI_ENABLED` env flags | Stopping abuse in one redeploy | 403 on signup (existing users still log in) / no Gemini calls at all, cards come without a sentence |
 | Gemini key | Restricted to the Generative Language API | A leaked key | |
 | Billing alerts | AWS Budgets; a Google Cloud budget alert | The last line | Email. Neither one stops spending on its own, which is why the app-level cap exists. |
 

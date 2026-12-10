@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     # Photos per user per Seoul day. Each one costs model-service CPU and S3
     # space; users.daily_quota overrides it for one user.
     user_daily_uploads: int = Field(default=30, ge=1)
+    # Gemini requests per Seoul day across all users, counted from llm_calls:
+    # bounds the bill even with many fake accounts. At the cap, cards are made
+    # without a sentence until midnight.
+    gemini_daily_cap: int = Field(default=500, ge=0)
+
+    # Kill switches: stop abuse with one config change and a restart.
+    gemini_enabled: bool = True
+    registration_open: bool = True
 
     # Required like the JWT secret: a wrong or missing bucket should stop the app
     # at startup, not fail a user's first upload. AWS credentials are not config:

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import User
 from app.security import ALGORITHM, create_access_token, verify_password
 
@@ -122,3 +123,15 @@ def test_token_of_deleted_user_is_rejected(client: TestClient, db_session: Sessi
     db_session.execute(text("DELETE FROM users"))
 
     assert get_me(client, token).status_code == 401
+
+
+def test_closed_registration_refuses_signups_but_not_logins(client: TestClient):
+    register(client)  # an account made while registration was open
+    closed = get_settings().model_copy(update={"registration_open": False})
+    client.app.dependency_overrides[get_settings] = lambda: closed
+
+    refused = register(client, email="new@example.com")
+
+    assert refused.status_code == 403
+    assert refused.json() == {"detail": "Registration is closed"}
+    assert login(client).status_code == 200

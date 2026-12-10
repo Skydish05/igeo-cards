@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Photo, User
+from app.models import LlmCall, Photo, User
 
 # The testers are in Korea, so a "day" ends at midnight Seoul time for everyone.
 # Korea has no daylight saving time, so every day is exactly 24 hours long.
@@ -40,3 +40,15 @@ def uploads_today(db: Session, user_id: int, now: datetime) -> int:
         .select_from(Photo)
         .where(Photo.user_id == user_id, Photo.created_at >= day_start(now))
     )
+
+
+def gemini_calls_today(db: Session, now: datetime) -> int:
+    # Every request counts, failed and retried ones too: each can be billed.
+    return db.scalar(
+        select(func.count()).select_from(LlmCall).where(LlmCall.created_at >= day_start(now))
+    )
+
+
+def gemini_available(db: Session, settings: Settings, now: datetime) -> bool:
+    """False when Gemini is switched off or today's global cap is used up."""
+    return settings.gemini_enabled and gemini_calls_today(db, now) < settings.gemini_daily_cap

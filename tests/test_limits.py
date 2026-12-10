@@ -4,10 +4,12 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Photo, User
+from app.models import LlmCall, LlmPurpose, Photo, User
 from app.services.limits import (
     DAY_ZONE,
     day_start,
+    gemini_available,
+    gemini_calls_today,
     seconds_until_reset,
     upload_limit,
     uploads_today,
@@ -78,3 +80,46 @@ def test_upload_limit_uses_the_setting_unless_the_user_has_an_override(db_sessio
     assert upload_limit(make_user(db_session, "vip@example.com", daily_quota=100), settings) == 100
     # 0 is a real override (blocks uploads), not "unset".
     assert upload_limit(make_user(db_session, "paused@example.com", daily_quota=0), settings) == 0
+
+
+def add_llm_call(db: Session, created_at: datetime, ok: bool = True) -> None:
+    db.add(
+        LlmCall(
+            purpose=LlmPurpose.SENTENCE,
+            model="gemini-test",
+            latency_ms=500,
+            ok=ok,
+            created_at=created_at,
+        )
+    )
+    db.flush()
+
+
+def test_gemini_calls_today_counts_every_users_calls_including_failures(db_session: Session):
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT - timedelta(days=1))  # yesterday
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT - timedelta(hours=2))
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, ok=False)
+
+    assert gemini_calls_today(db_session, JUST_BEFORE_MIDNIGHT) == 2
+    assert gemini_calls_today(db_session, JUST_AFTER_MIDNIGHT) == 0
+
+
+@pytest.mark.parametrize(
+    ("enabled", "cap", "calls_today", "available"),
+    [
+        (True, 2, 1, True),
+        (True, 2, 2, False),  # the cap is reached at exactly `cap` calls
+        (True, 0, 0, False),  # a cap of 0 blocks Gemini without the switch
+        (False, 500, 0, False),  # the kill switch beats a fresh cap
+    ],
+)
+def test_gemini_available(
+    db_session: Session, enabled: bool, cap: int, calls_today: int, available: bool
+):
+    for _ in range(calls_today):
+        add_llm_call(db_session, JUST_BEFORE_MIDNIGHT)
+    settings = get_settings().model_copy(
+        update={"gemini_enabled": enabled, "gemini_daily_cap": cap}
+    )
+
+    assert gemini_available(db_session, settings, JUST_BEFORE_MIDNIGHT) is available

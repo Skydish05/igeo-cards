@@ -1,7 +1,10 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.config import Settings, get_settings
 from app.deps import CurrentUser, DbSession
 from app.models import User
 from app.schemas import LoginRequest, MeOut, RegisterRequest, TokenResponse, UserOut
@@ -11,8 +14,20 @@ from app.security import DUMMY_HASH, create_access_token, hash_password, verify_
 router = APIRouter(tags=["auth"])
 
 
-@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
-def register(body: RegisterRequest, db: DbSession) -> UserOut:
+@router.post(
+    "/auth/register",
+    status_code=status.HTTP_201_CREATED,
+    responses={403: {"description": "Registration is closed (REGISTRATION_OPEN=false)"}},
+)
+def register(
+    body: RegisterRequest,
+    db: DbSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> UserOut:
+    # The kill switch for signup spam. Existing users can still log in, and
+    # Google sign-in (phase 4) has to check the same flag.
+    if not settings.registration_open:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Registration is closed")
     user = User(email=body.email, password_hash=hash_password(body.password))
     db.add(user)
     # Let the unique constraint decide instead of SELECT-then-INSERT: two
