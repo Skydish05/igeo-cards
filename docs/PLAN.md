@@ -230,7 +230,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [x] AWS by hand: Builder ID and root MFA, Paid plan and organization, Seoul in the region SCP, CLI sign-in, Terraform state bucket, domain ([AWS_SETUP.md](AWS_SETUP.md))
 - [x] `ci.yml`: Ruff, pytest against `pgvector/pgvector:pg17`, both image builds, gitleaks over the full history; actions pinned to commits, Dependabot for the pins (moved ahead of Terraform: it needs no AWS)
 - [x] Terraform: S3 + lifecycle, ECR, EC2 + role, security group, GitHub OIDC role, budget alert; add `terraform fmt -check` and `terraform validate` to `ci.yml`
-- [ ] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
+- [x] `docker-compose.prod.yml`, Nginx (HTTPS, body size, per-IP limits), secrets from SSM Parameter Store; first deploy by hand
 - [ ] Single-box hardening: memory limits, swap, log rotation, alarms, health check
 - [ ] `deploy.yml` with the `/health` smoke test
 - [ ] Test the camera upload from your phone over HTTPS

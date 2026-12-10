@@ -1,0 +1,112 @@
+# Production stack on the EC2 instance. Run by infra/server/deploy.sh:
+#   docker compose -f infra/docker-compose.prod.yml --env-file /opt/igeo-cards/app.env up -d
+# The env file is written from SSM Parameter Store on every deploy (mode 600,
+# root only). It is used for ${...} interpolation only, so each service below
+# lists exactly the variables it gets: the model service and Postgres never see
+# the JWT secret or the Gemini key.
+name: igeo-cards
+
+services:
+  nginx:
+    # Pinned version: a config that passes today must not break on a pull.
+    image: nginx:1.30.9-alpine
+    restart: unless-stopped
+    ports:
+      # The only published ports on the box (the security group allows the same).
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/igeo-cards.conf:/etc/nginx/conf.d/default.conf:ro
+      # Certbot runs on the host (Ubuntu's package and its renewal timer), so
+      # no container needs the Docker socket. Nginx only reads the results.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot:ro
+    networks:
+      default:
+        # Fixed, so the API can trust X-Forwarded-For from this address only.
+        ipv4_address: 172.28.0.10
+    depends_on:
+      # Nginx refuses to start if the `api` hostname doesn't resolve yet.
+      api:
+        condition: service_started
+    mem_limit: 64m
+
+  api:
+    image: ${ECR_REGISTRY:?}/igeo-cards/api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://igeo:${POSTGRES_PASSWORD:?}@db:5432/igeo
+      MODEL_SERVICE_URL: http://model_service:8001
+      JWT_SECRET: ${JWT_SECRET:?}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?}
+      S3_BUCKET: ${S3_BUCKET:?}
+      AWS_REGION: ap-northeast-2
+      # uvicorn reads this itself: only Nginx may set the client IP through
+      # X-Forwarded-For, otherwise any client could fake its address.
+      FORWARDED_ALLOW_IPS: 172.28.0.10
+      # The kill switches (docs/ARCHITECTURE.md): edit here, then redeploy.
+      GEMINI_ENABLED: "true"
+      REGISTRATION_OPEN: "true"
+    # No ports: only Nginx reaches the API. boto3 gets the instance role's
+    # credentials from the metadata service (hop limit 2 in ec2.tf).
+    depends_on:
+      db:
+        condition: service_healthy
+      model_service:
+        condition: service_healthy
+    mem_limit: 512m
+
+  model_service:
+    image: ${ECR_REGISTRY:?}/igeo-cards/model:${IMAGE_TAG:?}
+    restart: unless-stopped
+    volumes:
+      - hf_cache:/hf_cache
+    # The largest process on the box. Its own limit means an out-of-memory
+    # kill lands here (and the API falls back to Gemini), not on Postgres.
+    mem_limit: 1536m
+
+  db:
+    # Same tag as CI and local dev. A pull can bring a new Postgres 17 minor
+    # release (security fixes, same data format), never a new major version.
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: igeo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: igeo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U igeo -d igeo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Time for a clean shutdown (checkpoint) before Docker kills it.
+    stop_grace_period: 30s
+    mem_limit: 768m
+
+  # One-off job run by deploy.sh after the API has migrated the database.
+  embed_words:
+    profiles: ["jobs"]
+    image: ${ECR_REGISTRY:?}/igeo-cards/model:${IMAGE_TAG:?}
+    command: ["python", "-m", "model_service.embed_words"]
+    environment:
+      DATABASE_URL: postgresql://igeo:${POSTGRES_PASSWORD:?}@db:5432/igeo
+    volumes:
+      - hf_cache:/hf_cache
+    depends_on:
+      db:
+        condition: service_healthy
+    # It loads a second copy of the model while the service is running.
+    mem_limit: 1536m
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  pgdata:
+  hf_cache:

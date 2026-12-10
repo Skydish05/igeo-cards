@@ -41,6 +41,8 @@ dev = [
     # In-memory S3 for tests, so they never touch (or bill) a real AWS account.
     # [server] also runs it as a local endpoint for trying the app without AWS.
     "moto[s3,server]>=5.0",
+    # tests/test_prod_infra.py reads the production compose file.
+    "pyyaml>=6",
 ]
 
 # Package only the API. model_service is a separate container with heavy ML

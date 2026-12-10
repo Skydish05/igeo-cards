@@ -37,6 +37,9 @@ Update these as they become real; keep them accurate.
   `AWS_PROFILE=igeo terraform -chdir=infra/terraform init`, then `plan -out=x.tfplan`, read it, then `apply x.tfplan`.
   Format and check like CI: `terraform -chdir=infra/terraform fmt -check -recursive && terraform -chdir=infra/terraform validate`
 - Shell on the server (no SSH): `aws ssm start-session --profile igeo --target $(terraform -chdir=infra/terraform output -raw instance_id)` (needs the Session Manager plugin for the AWS CLI)
+- Deploy a pushed commit (images must already be in ECR; first deploy and certificate steps in `docs/DEPLOY.md`):
+  `aws ssm send-command --profile igeo --instance-ids <instance_id> --document-name AWS-RunShellScript --parameters 'commands=["bash /opt/igeo-cards/repo/infra/server/deploy.sh <sha>"]'`
+- Check the server scripts: `docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 infra/server/*.sh`
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)
 - Run model service locally: `uvicorn model_service.main:app --port 8001`

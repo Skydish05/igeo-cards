@@ -1,0 +1,70 @@
+"""Guards on the production stack's config (infra/docker-compose.prod.yml and
+infra/nginx/). They check the security and reliability decisions in
+docs/ARCHITECTURE.md, so a later edit can't silently undo one."""
+
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+INFRA = Path(__file__).resolve().parent.parent / "infra"
+COMPOSE = yaml.safe_load((INFRA / "docker-compose.prod.yml").read_text())
+SERVICES = COMPOSE["services"]
+NGINX = (INFRA / "nginx" / "igeo-cards.conf").read_text()
+
+LONG_RUNNING = [name for name, svc in SERVICES.items() if "profiles" not in svc]
+
+
+def test_only_nginx_publishes_ports():
+    published = {name for name, svc in SERVICES.items() if svc.get("ports")}
+    assert published == {"nginx"}
+    assert SERVICES["nginx"]["ports"] == ["80:80", "443:443"]
+
+
+@pytest.mark.parametrize("name", LONG_RUNNING)
+def test_long_running_services_restart(name):
+    assert SERVICES[name]["restart"] == "unless-stopped"
+
+
+@pytest.mark.parametrize("name", list(SERVICES))
+def test_every_service_has_a_memory_limit(name):
+    # Out of memory is the likeliest outage on one box (ARCHITECTURE.md).
+    assert SERVICES[name].get("mem_limit")
+
+
+def test_api_trusts_forwarded_headers_only_from_nginx():
+    nginx_ip = SERVICES["nginx"]["networks"]["default"]["ipv4_address"]
+    assert SERVICES["api"]["environment"]["FORWARDED_ALLOW_IPS"] == nginx_ip
+
+
+@pytest.mark.parametrize("name", ["model_service", "db", "embed_words"])
+def test_secrets_reach_only_the_api(name):
+    env = str(SERVICES[name].get("environment", {}))
+    assert "JWT_SECRET" not in env
+    assert "GEMINI_API_KEY" not in env
+
+
+def test_api_runs_in_production_mode():
+    # development turns on FastAPI's debug tracebacks.
+    assert SERVICES["api"]["environment"]["APP_ENV"] == "production"
+
+
+def test_nginx_allows_phone_photos():
+    assert re.search(r"client_max_body_size 6m;", NGINX)
+
+
+@pytest.mark.parametrize(
+    ("location", "zone", "rate"),
+    [("location /auth/", "auth", "10r/m"), ("location = /cards/from-photo", "upload", "20r/m")],
+)
+def test_nginx_rate_limits(location, zone, rate):
+    assert re.search(rf"limit_req_zone \$binary_remote_addr zone={zone}:\S+ rate={rate};", NGINX)
+    block = NGINX.split(location, 1)[1].split("}", 1)[0]
+    assert f"limit_req zone={zone} " in block
+
+
+def test_nginx_redirects_http_to_https():
+    http_block = NGINX.split("listen 80;", 1)[1].split("\n}\n", 1)[0]
+    assert "return 301 https://" in http_block
+    assert "proxy_pass" not in http_block

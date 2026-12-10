@@ -20,7 +20,7 @@ This document explains how Igeo Cards works, why it's built this way, what it co
 
 | Component | Runs as | Responsibility | State it holds |
 | --- | --- | --- | --- |
-| Nginx | container on EC2 | HTTPS (Let's Encrypt), per-IP rate limits, upload size limit, reverse proxy | Certificates (volume) |
+| Nginx | container on EC2 | HTTPS (Let's Encrypt), per-IP rate limits, upload size limit, reverse proxy | None. Certificates live on the host (`/etc/letsencrypt`, mounted read-only): Certbot runs there from Ubuntu's package, with its renewal timer and a hook that reloads Nginx, so no container needs the Docker socket. |
 | API | container on EC2 (FastAPI, uvicorn) | Pages (Jinja2 + HTMX), JSON API, auth, limits, recognition orchestration, Gemini calls | None. All state is in Postgres and S3, so it can be scaled out later. |
 | Model service | container on EC2 (transformers, SigLIP 2 image tower) | `POST /embed/image`: photo to normalized embedding | Model weights (volume) |
 | `embed_words` job | one-off container run (SigLIP 2 text tower) | Embeds verified words that have no embedding for the current model, then exits | None |
@@ -101,7 +101,7 @@ As built: `GET /review/next` picks the earliest due card using the index on `(us
 ### 3.5 Deploy and rollback
 
 1. A push to `main` runs CI (Ruff, pytest against `pgvector/pgvector:pg17`, image builds, gitleaks, `terraform validate`).
-2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command to the instance: pull, `alembic upgrade head`, `embed_words`, `docker compose up -d`, `docker image prune`.
+2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command that runs `infra/server/deploy.sh <sha>` on the instance: check out that commit (compose file and Nginx config), write the env file from Parameter Store, pull, `docker compose up -d --wait` (the API runs `alembic upgrade head` on start), `embed_words`, `docker image prune`, and a `/health` check through Nginx. The first deploy ran the same script by hand ([DEPLOY.md](DEPLOY.md)).
 3. A smoke test calls `https://<domain>/health`; the workflow fails if it doesn't answer.
 4. **Rollback:** run the same workflow by hand with an older SHA. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
 
@@ -128,7 +128,7 @@ Limits come in layers. Each layer protects something different, and each fails s
 | Layer | Limit (default, configurable) | Protects | When hit |
 | --- | --- | --- | --- |
 | Nginx, per IP | `/auth/*`: 10 requests/min, burst 5 | Password guessing, signup spam | 429 from Nginx |
-| Nginx, per IP | `/cards/from-photo`: 20 requests/min | CPU on the model service | 429 from Nginx |
+| Nginx, per IP | `/cards/from-photo`: 20 requests/min, burst 5 (a double tap or quick retake isn't refused) | CPU on the model service | 429 from Nginx |
 | Nginx | `client_max_body_size 6m` | Memory, disk | 413. Nginx's default is 1 MB, which would reject ordinary phone photos. |
 | API, per user | 30 uploads per KST day (`USER_DAILY_UPLOADS`; `users.daily_quota` overrides it for one user) | Model-service CPU, S3 | 429 with `Retry-After` set to KST midnight. Checked before the file is read; photos the model couldn't recognize count, picking a word for one doesn't |
 | API, per user | 10 Gemini fallbacks per KST day (`USER_DAILY_FALLBACKS`) | Gemini cost from one account | The fast path still works; low scores get the picker with a "smart recognition is used up for today" note |
@@ -152,7 +152,7 @@ Details:
 | Network | Security group allows 80 and 443 only. No SSH port: admin access goes through SSM Session Manager. Postgres and the model service have no published ports. One instance in the account's default VPC, in `ap-northeast-2a`. |
 | Server | Ubuntu 24.04 (Docker and the compose plugin come from Ubuntu's own repositories, the SSM agent is preinstalled, and it matches the dev laptop). IMDSv2 only, with a hop limit of 2 so the API container can reach the instance role. Encrypted gp3 disk. Terraform ignores newer images (`ignore_changes = [ami]`) and refuses to destroy the instance (`prevent_destroy`) while Postgres lives on its disk; security patches come from Ubuntu's unattended upgrades. |
 | IAM | Instance role: S3 on this bucket, ECR pull, SSM agent. Deploy role (GitHub OIDC, this repo's `main` only): ECR push and `ssm:SendCommand` on this instance. No long-lived AWS keys anywhere. |
-| Secrets | SSM Parameter Store (SecureString), created by hand, read at deploy time into an env file with mode 600. Never in Terraform state, images or the repo. CI runs gitleaks. |
+| Secrets | SSM Parameter Store under `/igeo-cards/`: secrets are SecureStrings created by hand, plain values (bucket, registry) come from Terraform. `deploy.sh` writes all of them into an env file with mode 600, used only for Compose interpolation, so each container gets just the variables it lists (the model service and Postgres never see the JWT secret or the Gemini key). Never in Terraform state, images or the repo. CI runs gitleaks. |
 | Uploads | Type checked by decoding, not by file extension. Pillow's decompression-bomb limit stays on. Every image is re-encoded, which also strips EXIF (GPS location). Size is capped at Nginx and in the API. |
 | LLM output | Treated as untrusted data: schema-validated, never executed, rendered by Jinja2 with autoescaping. |
 | Prompt injection | A photo can contain text like "ignore your instructions". The worst result is an unverified junk word, because Gemini can only pick a candidate or propose a new row; it can never change an existing word. Junk is caught by review. Gemini safety blocks are treated as "can't tell". |

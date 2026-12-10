@@ -56,6 +56,18 @@ data "aws_iam_policy_document" "instance" {
     ]
     resources = [for repo in aws_ecr_repository.app : repo.arn]
   }
+
+  # deploy.sh reads its env file from Parameter Store, only under /igeo-cards/.
+  # SecureStrings use the AWS-managed aws/ssm key, whose key policy lets SSM
+  # decrypt for any role allowed to read the parameter: no KMS grant here.
+  statement {
+    sid     = "ReadAppParameters"
+    actions = ["ssm:GetParametersByPath", "ssm:GetParameters", "ssm:GetParameter"]
+    resources = [
+      "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssm_prefix}",
+      "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssm_prefix}/*",
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "instance" {

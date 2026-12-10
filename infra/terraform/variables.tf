@@ -26,6 +26,12 @@ variable "instance_type" {
   default     = "t3.medium"
 }
 
+variable "domain" {
+  description = "Registered in Route 53 by hand; Nginx's config (infra/nginx/) uses the same name."
+  type        = string
+  default     = "igeocards.com"
+}
+
 variable "github_repo" {
   description = "owner/name of the only repository allowed to assume the deploy role"
   type        = string
