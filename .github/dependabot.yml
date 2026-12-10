@@ -1,0 +1,13 @@
+# Weekly pull requests that move the pinned action commits in .github/workflows
+# to new releases, grouped into one PR. Only actions: Python dependencies use
+# >= ranges, and the one exact pin (Ruff) is raised by hand, together with the
+# reformat a new Ruff may bring.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

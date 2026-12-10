@@ -1,5 +1,7 @@
 # Igeo Cards
 
+[![CI](https://github.com/Skydish05/igeo-cards/actions/workflows/ci.yml/badge.svg)](https://github.com/Skydish05/igeo-cards/actions/workflows/ci.yml)
+
 **Point your phone at something, ask _“이거 뭐예요?”_ (“what is this?”), and get a Korean vocabulary card for it.**
 
 Each card has the Korean word, its romanization, a beginner example sentence, audio, and your own photo. Cards go into a personal deck that you review with Leitner boxes (a simple spaced-repetition system).
@@ -13,7 +15,7 @@ Each card has the Korean word, its romanization, a beginner example sentence, au
 ![AWS](https://img.shields.io/badge/AWS-EC2%20%C2%B7%20S3%20%C2%B7%20ECR-FF9900?logo=amazonwebservices&logoColor=white)
 ![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)
 
-> **Status: in active development.** The core app works locally. Deployment to AWS, the pgvector recognition path and the Gemini fallback are next. See [Status](#status) and the [build plan](docs/PLAN.md).
+> **Status: in active development.** The core app works locally. Deployment to AWS and the Gemini fallback are next. See [Status](#status) and the [build plan](docs/PLAN.md).
 
 ## Architecture
 
@@ -48,7 +50,8 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 | Browser text-to-speech for the word and sentence | ✅ Built |
 | Dockerfiles and local Docker Compose | ✅ Built |
 | Daily photo limit (429 with `Retry-After`), global daily Gemini cap, kill switches, every Gemini call logged to `llm_calls` | ✅ Built |
-| Terraform, CI/CD, first deploy on AWS | ⏳ Phase 2 |
+| CI on every push and pull request: Ruff, tests against pgvector, both image builds, secret scan (gitleaks) | ✅ Built |
+| Terraform, deploy pipeline, first deploy on AWS | ⏳ Phase 2 |
 | Gemini vision fallback, translations, admin review queue | ⏳ Phase 3 |
 | Google sign-in, photo on the review card, PWA, account deletion | ⏳ Phase 4 |
 | Evaluation on about 50 labeled photos, usage dashboard | ⏳ Phase 5 |

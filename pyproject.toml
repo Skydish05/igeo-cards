@@ -34,7 +34,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "ruff>=0.6",
+    # Exact: CI installs fresh, and a new Ruff can change the format style,
+    # which would fail `ruff format --check` with no code change. Raised by hand.
+    "ruff==0.17.6",
     "pytest>=8",
     # In-memory S3 for tests, so they never touch (or bill) a real AWS account.
     # [server] also runs it as a local endpoint for trying the app without AWS.

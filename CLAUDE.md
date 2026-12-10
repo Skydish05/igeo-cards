@@ -26,9 +26,12 @@ Update these as they become real; keep them accurate.
 - Setup: `python3.12 -m venv .venv && source .venv/bin/activate` (system pip is PEP 668-locked)
 - Install: `pip install -e ".[dev]"`
 - Install model service deps (CPU torch, large): `pip install -r model_service/requirements.txt`
-- Lint/format: `ruff check . && ruff format --check .`
+- Lint/format: `ruff check . && ruff format --check .` (Ruff is pinned in `pyproject.toml`, so the install above gives the same version as CI)
 - Start Postgres (needed by the app and DB tests): `docker compose -f infra/docker-compose.yml up -d --wait db`
 - Test: `pytest -q` (DB tests use a separate `igeo_test` database, created and migrated automatically)
+- Secret scan, the same check CI runs (scans the git history; `.env` is git-ignored, so not scanned): `docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner`
+- Lint the GitHub workflows: `docker run --rm -v "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:1.7.12`
+- CI (`.github/workflows/ci.yml`) runs lint, tests, both image builds and the secret scan on every push to `main` and every pull request
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)
 - Run model service locally: `uvicorn model_service.main:app --port 8001`
