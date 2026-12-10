@@ -49,7 +49,7 @@ Day to day you sign in with the Builder ID, which opens each account through its
 The Builder ID opens every account, so it gets MFA first.
 
 - [x] https://settings.aws.com → the menu next to your name (bottom left) → **Manage security and sign-in**, or https://profile.aws.amazon.com → **Security** → **Register device**. A passkey or an authenticator app; a second device if you have one.
-- [ ] If you signed up with Google, GitHub or Apple, turn on 2-step verification there as well: that login opens the AWS account too.
+- [x] If you signed up with Google, GitHub or Apple, turn on 2-step verification there as well: that login opens the AWS account too. Not applicable here: this Builder ID signs in with email and password, which the MFA above covers.
 
 ## 3. Upgrade to the Paid plan
 
