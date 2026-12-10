@@ -17,7 +17,14 @@ REGION = "ap-northeast-2"
 PREFIX = "/igeo-cards/"
 # What docker-compose.prod.yml needs. A missing one stops the deploy here
 # rather than starting a container with an empty secret.
-REQUIRED = {"ECR_REGISTRY", "S3_BUCKET", "POSTGRES_PASSWORD", "JWT_SECRET", "GEMINI_API_KEY"}
+REQUIRED = {
+    "ECR_REGISTRY",
+    "S3_BUCKET",
+    "POSTGRES_PASSWORD",
+    "JWT_SECRET",
+    "GEMINI_API_KEY",
+    "REGISTRATION_INVITE_CODE",
+}
 # Compose reads env files line by line; a newline, quote or # in a value
 # would be misread, so such a value is refused instead.
 SAFE_VALUE = re.compile(r"[A-Za-z0-9._~:/@+=-]*")

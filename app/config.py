@@ -52,6 +52,18 @@ class Settings(BaseSettings):
     gemini_enabled: bool = True
     registration_open: bool = True
 
+    # The repository is public, so anyone can read every limit below. These
+    # bound the total cost no matter how many accounts someone creates.
+    # Set: signing up needs this code (the test period: only invited testers).
+    # Unset (local dev): anyone can sign up. Production requires it.
+    registration_invite_code: SecretStr | None = None
+    # New accounts per Seoul day across everyone: caps mass sign-ups even if
+    # the invite code leaks.
+    global_daily_signups: int = Field(default=20, ge=0)
+    # Photos per Seoul day across everyone: bounds model-service CPU and S3,
+    # however many accounts exist. Each user also has USER_DAILY_UPLOADS.
+    global_daily_uploads: int = Field(default=300, ge=0)
+
     # Required like the JWT secret: a wrong or missing bucket should stop the app
     # at startup, not fail a user's first upload. AWS credentials are not config:
     # boto3 finds them itself (the EC2 instance role in production, ~/.aws locally).

@@ -17,6 +17,9 @@ class RegisterRequest(BaseModel):
     # The upper bound stops a multi-megabyte "password" from making the server
     # spend CPU and memory hashing it.
     password: str = Field(min_length=8, max_length=128)
+    # Required when REGISTRATION_INVITE_CODE is set; checked in the router so a
+    # wrong or missing code gets the same 403.
+    invite_code: str | None = Field(default=None, max_length=128)
 
 
 class LoginRequest(BaseModel):

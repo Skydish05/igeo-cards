@@ -50,6 +50,11 @@ services:
       # The kill switches (docs/ARCHITECTURE.md): edit here, then redeploy.
       GEMINI_ENABLED: "true"
       REGISTRATION_OPEN: "true"
+      # Required here (fail closed): without it anyone could sign up.
+      REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:?}
+      # Caps across all users (ARCHITECTURE.md, limits); edit, then redeploy.
+      GLOBAL_DAILY_SIGNUPS: "20"
+      GLOBAL_DAILY_UPLOADS: "300"
     # No ports: only Nginx reaches the API. boto3 gets the instance role's
     # credentials from the metadata service (hop limit 2 in ec2.tf).
     depends_on:

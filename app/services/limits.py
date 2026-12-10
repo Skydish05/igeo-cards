@@ -42,6 +42,20 @@ def uploads_today(db: Session, user_id: int, now: datetime) -> int:
     )
 
 
+def all_uploads_today(db: Session, now: datetime) -> int:
+    # No index on photos.created_at alone: at the global cap the table gains a
+    # few hundred rows a day, so this scan stays small for the test period.
+    return db.scalar(
+        select(func.count()).select_from(Photo).where(Photo.created_at >= day_start(now))
+    )
+
+
+def signups_today(db: Session, now: datetime) -> int:
+    return db.scalar(
+        select(func.count()).select_from(User).where(User.created_at >= day_start(now))
+    )
+
+
 def gemini_calls_today(db: Session, now: datetime) -> int:
     # Every request counts, failed and retried ones too: each can be billed.
     return db.scalar(

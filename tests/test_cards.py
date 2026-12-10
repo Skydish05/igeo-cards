@@ -720,3 +720,23 @@ def test_picking_a_word_outside_the_vocabulary_is_rejected(
     assert response.status_code == 422
     assert db_session.get(Photo, photo_id).word_id is None
     assert count(db_session, UserCard) == 0
+
+
+def test_the_global_cap_holds_across_many_accounts(client: TestClient, fakes: SimpleNamespace):
+    # The repository is public: someone could make many accounts, each with its
+    # own daily allowance. The global cap bounds the total anyway.
+    settings = get_settings().model_copy(
+        update={"user_daily_uploads": 30, "global_daily_uploads": 2}
+    )
+    client.app.dependency_overrides[get_settings] = lambda: settings
+
+    statuses = [
+        upload(client, auth_headers(client, f"user{i}@example.com")).status_code for i in range(3)
+    ]
+
+    assert statuses == [201, 201, 429]
+    response = upload(client, auth_headers(client, "user4@example.com"))
+    assert response.json()["detail"].startswith("Igeo Cards has reached today's photo limit")
+    assert 1 <= int(response.headers["Retry-After"]) <= 24 * 3600
+    # Refused before any work.
+    assert len(fakes.recognizer.seen) == 2

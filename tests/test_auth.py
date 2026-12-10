@@ -3,6 +3,7 @@ from datetime import timedelta
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -135,3 +136,43 @@ def test_closed_registration_refuses_signups_but_not_logins(client: TestClient):
     assert refused.status_code == 403
     assert refused.json() == {"detail": "Registration is closed"}
     assert login(client).status_code == 200
+
+
+def use_settings(client: TestClient, **update):
+    settings = get_settings().model_copy(update=update)
+    client.app.dependency_overrides[get_settings] = lambda: settings
+
+
+@pytest.mark.parametrize("code", [None, "", "wrong-code", "invite-cod"])
+def test_signup_needs_the_invite_code_when_one_is_set(client: TestClient, code):
+    use_settings(client, registration_invite_code=SecretStr("invite-code"))
+
+    refused = client.post(
+        "/auth/register", json={"email": EMAIL, "password": PASSWORD, "invite_code": code}
+    )
+
+    # One answer for a missing and a wrong code.
+    assert refused.status_code == 403
+    assert refused.json() == {"detail": "A valid invite code is needed"}
+
+
+def test_signup_with_the_right_invite_code_works(client: TestClient):
+    use_settings(client, registration_invite_code=SecretStr("invite-code"))
+
+    created = client.post(
+        "/auth/register",
+        json={"email": EMAIL, "password": PASSWORD, "invite_code": "invite-code"},
+    )
+
+    assert created.status_code == 201
+    assert login(client).status_code == 200
+
+
+def test_the_global_signup_cap_refuses_extra_accounts(client: TestClient):
+    use_settings(client, global_daily_signups=2)
+
+    statuses = [register(client, email=f"user{i}@example.com").status_code for i in range(3)]
+
+    assert statuses == [201, 201, 429]
+    refused = register(client, email="late@example.com")
+    assert 1 <= int(refused.headers["Retry-After"]) <= 24 * 3600

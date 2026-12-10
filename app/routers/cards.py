@@ -28,6 +28,7 @@ from app.services.cache import (
 from app.services.card_generator import CardGenerationError, LLMClient, LLMError
 from app.services.images import MAX_UPLOAD_BYTES, ImageError, prepare_upload
 from app.services.limits import (
+    all_uploads_today,
     gemini_available,
     seconds_until_reset,
     upload_limit,
@@ -198,6 +199,13 @@ def create_card_from_photo(
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             f"You've used all {limit} photos for today. The limit resets at midnight Korea time.",
+            headers={"Retry-After": str(seconds_until_reset(now))},
+        )
+    # Then the cap across all users, which holds even with many accounts.
+    if all_uploads_today(db, now) >= settings.global_daily_uploads:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Igeo Cards has reached today's photo limit. It resets at midnight Korea time.",
             headers={"Retry-After": str(seconds_until_reset(now))},
         )
 

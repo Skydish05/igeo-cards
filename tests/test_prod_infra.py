@@ -73,3 +73,11 @@ def test_nginx_redirects_http_to_https():
 def test_api_reports_the_image_tag_as_its_version():
     # The deploy smoke test compares /health's version with the deployed SHA.
     assert SERVICES["api"]["environment"]["GIT_SHA"] == "${IMAGE_TAG:?}"
+
+
+def test_production_requires_an_invite_code():
+    # Fail closed: a missing parameter stops the deploy instead of opening sign-up.
+    assert SERVICES["api"]["environment"]["REGISTRATION_INVITE_CODE"] == (
+        "${REGISTRATION_INVITE_CODE:?}"
+    )
+    assert "REGISTRATION_INVITE_CODE" in (INFRA / "server" / "fetch_env.py").read_text()

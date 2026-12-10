@@ -42,6 +42,12 @@ variable "github_oidc_subject_prefix" {
   default = "repo:Skydish05@166735627/igeo-cards@1436424573"
 }
 
+variable "stop_server_at_usd" {
+  description = "Actual monthly spend at which AWS Budgets stops the EC2 instance by itself (budget.tf)."
+  type        = number
+  default     = 80
+}
+
 variable "monthly_budget_usd" {
   description = "Monthly budget. Emails at 50/80/100% of actual spend and 100% of forecast."
   type        = number

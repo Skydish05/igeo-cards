@@ -34,6 +34,9 @@
       <input name="password" type="password" required minlength="8" maxlength="128"
              autocomplete="current-password" placeholder="Password (8+ characters)"
              class="input input-bordered w-full">
+      {# During the test period new accounts need the invite code testers get. #}
+      <input name="invite_code" type="text" maxlength="128" autocomplete="off"
+             placeholder="Invite code (new accounts only)" class="input input-bordered w-full">
       <div class="flex gap-2">
         <button type="submit" value="login" class="btn btn-primary flex-1">Log in</button>
         <button type="submit" value="register" class="btn flex-1">Register</button>
@@ -145,7 +148,10 @@
     const form = new FormData(event.target);
     const credentials = { email: form.get("email"), password: form.get("password") };
     if (event.submitter.value === "register") {
-      const registered = await postJson("/auth/register", credentials);
+      const registered = await postJson("/auth/register", {
+        ...credentials,
+        invite_code: form.get("invite_code") || null,
+      });
       if (!registered.ok) return showError(await errorMessage(registered));
     }
     const login = await postJson("/auth/login", credentials);
