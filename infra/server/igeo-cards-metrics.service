@@ -18,4 +18,5 @@ NoNewPrivileges=yes
 Environment=AWS_DEFAULT_REGION=ap-northeast-2
 Environment=IGEO_DOMAIN=igeocards.com
 ExecStart=/usr/bin/python3 -I /opt/igeo-cards/repo/infra/server/put_metrics.py
-TimeoutStartSec=60
+# The site check retries for about a minute when the site is down.
+TimeoutStartSec=120

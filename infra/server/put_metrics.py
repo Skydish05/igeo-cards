@@ -1,4 +1,5 @@
-"""Sends the server's disk, memory, swap and certificate numbers to CloudWatch.
+"""Sends the server's uptime, disk, memory, swap and certificate numbers to
+CloudWatch.
 
 EC2 reports CPU but can't see inside the machine, so disk and memory need a
 reporter on the box. This script, run every 5 minutes by a systemd timer
@@ -8,15 +9,26 @@ using memory on a box where memory is the scarce thing; this is a short-lived
 process using the boto3 deploy.sh already needs. The alarms are in
 infra/terraform/monitoring.tf.
 
-The certificate check is here because Route 53's HTTPS health check doesn't
-validate certificates: an expired one would still pass it.
+The uptime check requests the site's public URL from the box itself. The
+request leaves through the internet gateway and comes back in through the
+Elastic IP, so it covers DNS, the security group, Nginx, TLS, the API and its
+database. It replaces a Route 53 health check, whose alarm would have to live
+in us-east-1, where the organization's region policy blocks CloudWatch alarms
+and SNS. What it can't see is a problem only visible from outside AWS; a dead
+box sends nothing, and the alarms treat missing data as an alarm.
+
+The certificate number warns weeks ahead; the uptime check only fails once
+the certificate has actually expired.
 """
 
 import datetime as dt
+import json
 import os
 import socket
 import ssl
 import sys
+import time
+import urllib.request
 
 # Must match monitoring.tf, and the IAM condition in iam.tf.
 NAMESPACE = "IgeoCards"
@@ -54,11 +66,29 @@ def cert_days_left(host: str, now: dt.datetime, port: int = 443) -> float:
     return (expires - now).total_seconds() / 86400
 
 
+def site_up(url: str, attempts: int = 3, wait: float = 20) -> bool:
+    """True if url answers 200 with {"status": "ok"} within a few tries.
+    Retrying for about a minute rides out the API restart during a deploy."""
+    for attempt in range(attempts):
+        try:
+            # Verifies the certificate (urllib's default context).
+            with urllib.request.urlopen(url, timeout=10) as resp:
+                if resp.status == 200 and json.load(resp).get("status") == "ok":
+                    return True
+        except (OSError, ValueError) as exc:  # URLError, timeouts, bad JSON
+            print(f"site check failed: {exc}", file=sys.stderr)
+        if attempt < attempts - 1:
+            time.sleep(wait)
+    return False
+
+
 def collect(domain: str) -> list[dict]:
     with open("/proc/meminfo") as f:
         memory, swap = memory_percents(f.read())
     disk = disk_percent(os.statvfs("/"))
+    up = site_up(f"https://{domain}/health")
     data = [
+        {"MetricName": "SiteUp", "Value": 1.0 if up else 0.0, "Unit": "None"},
         {"MetricName": "MemoryUsedPercent", "Value": memory, "Unit": "Percent"},
         {"MetricName": "SwapUsedPercent", "Value": swap, "Unit": "Percent"},
         {"MetricName": "DiskUsedPercent", "Value": disk, "Unit": "Percent"},

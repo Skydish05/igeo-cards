@@ -91,21 +91,20 @@ Ubuntu's `certbot.timer` renews twice a day when the certificate is near expiry,
 
 ## 7. Alerts (once)
 
-`terraform apply` creates the alarms (`infra/terraform/monitoring.tf`) and two SNS email subscriptions, one in Seoul and one in us-east-1 for the uptime alarm. AWS sends a confirmation email for each to `alert_email`: **click both links**, or no alert is ever delivered. Check:
+`terraform apply` creates the alarms (`infra/terraform/monitoring.tf`) and an SNS email subscription. AWS sends a confirmation email to `alert_email`: **click the link**, or no alert is ever delivered. Check:
 
 ```bash
 aws sns list-subscriptions --profile igeo --query 'Subscriptions[].SubscriptionArn'
-aws sns list-subscriptions --profile igeo --region us-east-1 --query 'Subscriptions[].SubscriptionArn'
 ```
 
-`PendingConfirmation` means the link hasn't been clicked. On a server bootstrapped before the alarms existed, run `bootstrap.sh` again (step 3, after a deploy of the commit that added the metrics timer), then check the timer ran:
+`PendingConfirmation` means the link hasn't been clicked. On a server bootstrapped before the alarms existed, or after a change to `infra/server/igeo-cards-metrics.*` (bootstrap copies the unit files; a deploy only updates the script), run `bootstrap.sh` again (step 3, after the deploy), then check the timer ran:
 
 ```bash
 aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
   --parameters 'commands=["systemctl list-timers igeo-cards-metrics.timer --no-pager","journalctl -u igeo-cards-metrics.service -n 5 --no-pager"]'
 ```
 
-The disk, memory and certificate alarms show ALARM until the first metrics arrive (missing data counts as an alarm), then clear within an hour.
+The site-down, disk, memory and certificate alarms show ALARM until the first metrics arrive (missing data counts as an alarm), then clear within an hour.
 
 ## GitHub setup (once)
 

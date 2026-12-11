@@ -22,56 +22,28 @@ resource "aws_sns_topic_subscription" "alerts_email" {
   endpoint  = var.alert_email
 }
 
-# A second topic for the uptime alarm, which must live in us-east-1
-# (versions.tf): an alarm can only notify a topic in its own region.
-resource "aws_sns_topic" "alerts_us_east_1" {
-  provider = aws.us_east_1
-  name     = "igeo-cards-alerts"
-}
-
-resource "aws_sns_topic_subscription" "alerts_us_east_1_email" {
-  provider  = aws.us_east_1
-  topic_arn = aws_sns_topic.alerts_us_east_1.arn
-  protocol  = "email"
-  endpoint  = var.alert_email
-}
-
 # --- Is the site up? ---
 
-# Checkers in several AWS regions request /health over HTTPS every 30 seconds,
-# which covers DNS, Nginx, the API and its database connection in one check.
-# It doesn't validate the certificate (put_metrics.py checks that).
-resource "aws_route53_health_check" "site" {
-  fqdn              = var.domain
-  type              = "HTTPS"
-  port              = 443
-  resource_path     = "/health"
-  enable_sni        = true
-  request_interval  = 30
-  failure_threshold = 3
-
-  tags = {
-    Name = "igeo-cards-health"
-  }
-}
-
+# put_metrics.py requests https://<domain>/health through the public internet
+# every 5 minutes, retrying for about a minute, and sends SiteUp = 1 or 0.
+# Not a Route 53 health check: its metrics exist only in us-east-1, where the
+# organization's region policy (UsEast1Partitional) blocks CloudWatch alarms
+# and SNS. A 10-minute period holds two checks, so the site has been down
+# for at least about 5 minutes before anyone is emailed. Missing data (a dead
+# box, or a stopped timer) also alarms.
 resource "aws_cloudwatch_metric_alarm" "site_down" {
-  provider          = aws.us_east_1
-  alarm_name        = "igeo-cards-site-down"
-  alarm_description = "https://${var.domain}/health is failing. Check the server over SSM: docker compose ps, docker compose logs api."
-  namespace         = "AWS/Route53"
-  metric_name       = "HealthCheckStatus"
-  dimensions        = { HealthCheckId = aws_route53_health_check.site.id }
-  statistic         = "Minimum"
-  period            = 60
-  # 3 minutes, so a deploy restarting the API doesn't page anyone.
-  evaluation_periods  = 3
+  alarm_name          = "igeo-cards-site-down"
+  alarm_description   = "https://${var.domain}/health is failing (or the server stopped reporting). Check over SSM: docker compose ps, docker compose logs api."
+  namespace           = local.metrics_namespace
+  metric_name         = "SiteUp"
+  statistic           = "Maximum"
+  period              = 600
+  evaluation_periods  = 1
   comparison_operator = "LessThanThreshold"
   threshold           = 1
-  # No data from the health check means something is wrong with it.
-  treat_missing_data = "breaching"
-  alarm_actions      = [aws_sns_topic.alerts_us_east_1.arn]
-  ok_actions         = [aws_sns_topic.alerts_us_east_1.arn]
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
 }
 
 # --- The machine (EC2's own metrics) ---

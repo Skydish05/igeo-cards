@@ -68,14 +68,74 @@ def test_cert_days_left(monkeypatch):
     assert put_metrics.cert_days_left("igeocards.com", now) == pytest.approx(10.0)
 
 
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status, self._body = status, body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, *args):
+        return self._body
+
+
+def test_site_up_when_health_says_ok(monkeypatch):
+    seen = []
+
+    def urlopen(url, timeout):
+        seen.append(url)
+        return FakeResponse(200, b'{"status":"ok","version":"abc"}')
+
+    monkeypatch.setattr(put_metrics.urllib.request, "urlopen", urlopen)
+    assert put_metrics.site_up("https://igeocards.com/health")
+    assert seen == ["https://igeocards.com/health"]
+
+
+def test_site_up_retries_through_a_deploy_restart(monkeypatch):
+    answers = iter([OSError("502 Bad Gateway"), FakeResponse(200, b'{"status":"ok"}')])
+
+    def urlopen(url, timeout):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(put_metrics.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(put_metrics.time, "sleep", lambda s: None)
+    assert put_metrics.site_up("https://igeocards.com/health")
+
+
+def test_site_down_after_every_try_fails(monkeypatch):
+    calls = []
+
+    def urlopen(url, timeout):
+        calls.append(url)
+        return FakeResponse(200, b"<html>not the API</html>")
+
+    monkeypatch.setattr(put_metrics.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(put_metrics.time, "sleep", lambda s: None)
+    assert not put_metrics.site_up("https://igeocards.com/health", attempts=3)
+    assert len(calls) == 3
+
+
 def test_a_failed_certificate_check_still_sends_the_other_metrics(monkeypatch):
     def fail(*args, **kwargs):
         raise ssl.SSLCertVerificationError("certificate has expired")
 
     monkeypatch.setattr(put_metrics, "cert_days_left", fail)
-    names = [m["MetricName"] for m in put_metrics.collect("igeocards.com")]
+    monkeypatch.setattr(put_metrics, "site_up", lambda url: False)
+    data = put_metrics.collect("igeocards.com")
     # No CertDaysLeft: the alarm treats missing data as breaching.
-    assert names == ["MemoryUsedPercent", "SwapUsedPercent", "DiskUsedPercent"]
+    assert [m["MetricName"] for m in data] == [
+        "SiteUp",
+        "MemoryUsedPercent",
+        "SwapUsedPercent",
+        "DiskUsedPercent",
+    ]
+    assert data[0]["Value"] == 0.0
 
 
 def test_namespace_matches_terraform_and_iam():
@@ -87,12 +147,13 @@ def test_namespace_matches_terraform_and_iam():
 
 def test_every_alarmed_metric_is_sent(monkeypatch):
     monkeypatch.setattr(put_metrics, "cert_days_left", lambda *a: 60.0)
+    monkeypatch.setattr(put_metrics, "site_up", lambda url: True)
     sent = {m["MetricName"] for m in put_metrics.collect("igeocards.com")}
     tf = (ROOT / "infra" / "terraform" / "monitoring.tf").read_text()
     alarmed = set(
         re.findall(r'namespace\s+= local\.metrics_namespace\s+metric_name\s+= "(\w+)"', tf)
     )
-    assert alarmed == {"DiskUsedPercent", "MemoryUsedPercent", "CertDaysLeft"}
+    assert alarmed == {"SiteUp", "DiskUsedPercent", "MemoryUsedPercent", "CertDaysLeft"}
     assert alarmed <= sent
 
 
