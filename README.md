@@ -4,8 +4,6 @@
 
 **Point your phone at something, ask _“이거 뭐예요?”_ (“what is this?”), and get a Korean vocabulary card for it.**
 
-Each card has the Korean word, its romanization, a beginner example sentence, audio, and your own photo. Cards go into a personal deck that you review with Leitner boxes (a simple spaced-repetition system).
-
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
@@ -15,46 +13,62 @@ Each card has the Korean word, its romanization, a beginner example sentence, au
 ![AWS](https://img.shields.io/badge/AWS-EC2%20%C2%B7%20S3%20%C2%B7%20ECR-FF9900?logo=amazonwebservices&logoColor=white)
 ![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)
 
-> **Status: in active development.** The core app works locally. Deployment to AWS and the Gemini fallback are next. See [Status](#status) and the [build plan](docs/PLAN.md).
+> **Status: live at [igeocards.com](https://igeocards.com), in invite-only testing for now.**
+> Deployed on AWS with automatic deploys and monitoring (phase 2 done). The Gemini fallback and lazy example sentences are live; the admin review queue is next (phase 3 in progress). See [what's built](#whats-built) and the [build plan](docs/PLAN.md).
 
-## Architecture
+## What it does
 
-![Igeo Cards system architecture: phone browser, Nginx, FastAPI API, model service, Postgres with pgvector and the embed_words job on one EC2 instance; S3, ECR, SSM and monitoring in AWS; Gemini and Google sign-in at Google; GitHub Actions and Terraform for deploys](docs/architecture.svg)
+You photograph an everyday object (a cup, a charger, a banana) and get a flashcard with:
 
-The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): request flows, limits and abuse protection, security, failure modes, costs, the scaling path, and the alternatives that were considered.
+- the **Korean word**, its **romanization** and **TOPIK level** (the official Korean proficiency scale),
+- a beginner **example sentence**, with its **English translation** hidden until you tap,
+- **pronunciation** of the word and the sentence, read aloud by your browser,
+- **your own photo** of the object (coming in phase 4).
+
+Cards go into your deck. The review screen shows the English word, you try to recall the Korean, then grade yourself. Cards move through **Leitner boxes**, a simple spaced-repetition system: a correct answer means you see the card later, a wrong one brings it back tomorrow.
+
+When the app isn't sure what it's looking at, it asks Gemini. If Gemini isn't sure either, it shows its top three guesses and lets you pick. Any card can be reported with **"This is wrong"**, and those reports become evaluation data.
 
 ## How it works
 
-This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phases 1–4 (see [Status](#status)).
+![Igeo Cards system architecture: phone browser, Nginx, FastAPI API, model service, Postgres with pgvector and the embed_words job on one EC2 instance; S3, ECR, SSM and monitoring in AWS; Gemini and Google sign-in at Google; GitHub Actions and Terraform for deploys](docs/architecture.svg)
 
-1. **Upload.** The phone resizes the photo and sends it to the API (FastAPI). The API checks the file and the user's daily limit, then stores the photo in S3.
-2. **Recognize on our own server.** A separate model service runs [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) and compares the photo with a curated vocabulary of everyday objects (`model_service/labels_ko.csv`, 308 words). Each word has a hand-checked Korean word, romanization and TOPIK level.
-3. **Ask Gemini only when unsure.** When the match score is low, Gemini looks at the photo and either picks one of the top candidates or proposes a new word. New words are marked **unverified** until an admin reviews them. After approval, the fast path learns them, so the share of photos that need Gemini should fall over time.
-4. **Write the example sentence once.** Gemini writes one beginner Korean sentence and its English translation, which stays hidden until tapped. The card appears first; the sentence loads in a second request, so the photo never waits for it. The output is validated against a Pydantic schema, retried at most twice, and stored on the word under a Postgres lock, so every user who photographs a cup shares one generated sentence and one Gemini call.
-5. **Review.** Cards go into the user's deck. A correct answer moves a card up a box (review after 1, 2, 4, 8, then 16 days); a wrong answer sends it back to box 1.
+1. **Upload.** The API checks the file type and size, the user's daily limit and the global daily limit, then resizes the photo to 1024 px and stores it in S3.
+2. **Recognize on our own server.** A separate model service runs [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) and turns the photo into an embedding. The API finds the nearest words in **pgvector**. The vocabulary is 308 everyday objects (`model_service/labels_ko.csv`), each with a hand-checked Korean word, romanization and TOPIK level. This path costs nothing per photo and takes a few hundred milliseconds on CPU (see [Measured so far](#measured-so-far)).
+3. **Ask Gemini only when unsure.** When the top score is low, Gemini looks at the photo and the 10 nearest words. It picks one of them, proposes a new word, or says it can't tell. A new word is saved as **unverified** and shown with a badge until an admin reviews it. Once approved and embedded, the fast path recognizes it too, so the share of photos that need the paid fallback should fall over time.
+4. **Write the example sentence once per word.** The card appears as soon as the word is known. The page then asks for the sentence in a second request, so the photo never waits for the slowest LLM call. Gemini writes a Korean sentence and its translation; Pydantic validates it (Korean only, contains the word; the translation has no Korean) with at most 2 retries. A Postgres advisory lock means that when two users open the same new word at once, only one Gemini call is made.
+5. **Review.** A correct answer moves the card up a box (next review after 1, 2, 4, 8, then 16 days); a wrong answer sends it back to box 1.
 
-**Grounding rule:** the LLM never invents or changes the vocabulary. The Korean word, romanization and level come from the reviewed word list; the LLM only writes the sentence, and any word it proposes stays visibly unverified until a human checks it.
+**Grounding rule:** the LLM never invents or changes the vocabulary of an existing word. The Korean word, romanization and level always come from the `words` table. Gemini only writes sentences, and any word it proposes stays visibly unverified until a person checks it.
 
-## Status
+**Every Gemini call is logged** to an `llm_calls` table (purpose, model, tokens, latency, success), failed and retried calls included. Cost and latency numbers come from that data, and the daily caps count it.
 
-| Area | State |
-| --- | --- |
-| Photo upload: type and size checks, resizing, S3 storage | ✅ Built |
-| Recognition: SigLIP 2 image embeddings from a separate model service, matched to words in pgvector | ✅ Built (same top 3 as the old classifier on the bench photos; before/after benchmark next) |
-| Example sentences with a hidden English translation, written once per word on first view (schema validation, retries, a Postgres advisory lock) | ✅ Built |
-| "Pick the right word" screen when recognition is unsure | ✅ Built |
-| Register and login (Argon2, JWT), `GET /me` | ✅ Built |
-| Deck with paging and box filter, card deletion | ✅ Built |
-| Leitner review flow | ✅ Built |
-| "This is wrong" feedback | ✅ Built |
-| Browser text-to-speech for the word and sentence | ✅ Built |
-| Dockerfiles and local Docker Compose | ✅ Built |
-| Daily photo limit (429 with `Retry-After`), global daily Gemini cap, kill switches, every Gemini call logged to `llm_calls` | ✅ Built |
-| CI on every push and pull request: Ruff, tests against pgvector, both image builds, secret scan (gitleaks) | ✅ Built |
-| Terraform, deploy pipeline, first deploy on AWS | ⏳ Phase 2 |
-| Gemini vision fallback, translations, admin review queue | ⏳ Phase 3 |
-| Google sign-in, photo on the review card, PWA, account deletion | ⏳ Phase 4 |
-| Evaluation on about 50 labeled photos, usage dashboard | ⏳ Phase 5 |
+## Running in production
+
+- **One EC2 instance** (t3.medium, Seoul) runs Docker Compose: Nginx (HTTPS with Let's Encrypt), the FastAPI API, the model service and Postgres with pgvector. Images are built in CI and pulled from ECR.
+- **Infrastructure as code:** S3, ECR, EC2, IAM, DNS, the GitHub OIDC role, budgets and alarms are all in [Terraform](infra/terraform/).
+- **CI/CD:** every push runs Ruff, the pytest suite against real Postgres + pgvector, both image builds, a gitleaks secret scan over the full history and `terraform validate`. A push to `main` then deploys through **SSM Run Command** (no SSH port open) using short-lived **OIDC** credentials (no AWS keys in GitHub), and a smoke test checks that `/health` reports the new commit. Rolling back is one workflow run with an older commit.
+- **Secrets** live in SSM Parameter Store and never touch the repository.
+- **Monitoring:** CloudWatch alarms email on site down (checked from the server every 5 minutes), failed EC2 status checks, low CPU credits, disk and memory use, and a TLS certificate close to expiry.
+- **Abuse and cost guards:** invite-only sign-up with a daily cap on new accounts; per-user and global daily limits on uploads and on Gemini calls; per-IP rate limits in Nginx; kill switches for sign-up and Gemini; a Gemini key that only works from the server's IP, on prepaid credit; an AWS budget alert, and a budget action that stops the instance if spend runs away.
+
+The full design (request flows, limits, security, failure modes, costs, scaling path and the alternatives considered) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## What's built
+
+| Phase | What | State |
+| --- | --- | --- |
+| Core | Photo upload, recognition, example sentences, the "pick the right word" screen, register and login (Argon2, JWT), deck with paging and filters, Leitner review, "This is wrong" reports, browser text-to-speech | ✅ Done |
+| 1. Recognition on pgvector | Word embeddings in Postgres; the model service loads only SigLIP's image half; regression test against the old classifier; before/after benchmark | ✅ Done |
+| 2. First deploy | Limits and kill switches, Terraform, production Compose and Nginx, CI/CD with OIDC and SSM, alarms and uptime checks, tested on a phone over HTTPS | ✅ Done, live |
+| 3. Gemini fallback | Vision fallback with unverified words and a per-user limit; lazy sentences with translations | 🔄 2 of 5 items |
+| | Next: Gemini circuit breaker, admin review queue, showing the picker only when it's really needed | ⏳ |
+| 4. Ready for testers | Google sign-in, your photo on the card, account deletion, installable PWA, mobile polish, Sentry and backups | ⏳ |
+| 5. Measure | Evaluation on about 50 labeled photos (top-3 accuracy, cost per card, threshold sweep), native-speaker check of sentences, usage report | ⏳ |
+
+About 300 automated tests cover the API, the recognizer, LLM validation and retries, limits, migrations and the server scripts. They run against a real Postgres, not a mock of it.
+
+**Limitations today:** recognition accuracy hasn't been measured yet (that's phase 5), so the low-score threshold that sends photos to Gemini is still set very low and the fallback rarely runs. Gemini-proposed words wait for an admin review screen that isn't built yet, and generated Korean hasn't had a native-speaker review (validation can't catch a real word used wrongly). Everything runs on one server, so there's no failover.
 
 ## Measured so far
 
@@ -77,16 +91,14 @@ Recognition accuracy, Gemini cost per card and real-use numbers will come from t
 
 ## Tech stack
 
-The full stack as planned; [Status](#status) shows what's built.
-
 | Layer | Choice | Why |
 | --- | --- | --- |
 | API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | Typed request and response schemas, auto-generated docs at `/docs`, and the same schemas validate LLM output |
 | Frontend | Jinja2 + HTMX + Tailwind/DaisyUI | Server-rendered pages keep the project focused on the backend; HTMX swaps in fragments from the same routes as the JSON API |
 | Database | PostgreSQL + pgvector | One database for users, cards, the vocabulary and its embeddings: a new word is one row and one vector, with no extra service |
 | Recognition | SigLIP 2 (Hugging Face `transformers`) in its own container | Free per photo and fast on CPU; resized or replaced without touching the API |
-| LLM | Gemini (`google-genai`) | Cheap fallback for objects the fast path doesn't know, and example sentences; every call is logged with tokens and latency, so cost comes from data |
-| Storage | S3 | Original photos for 30 days, thumbnails while the card exists, database backups |
+| LLM | Gemini (`google-genai`) | A cheap fallback for objects the fast path doesn't know, and example sentences; structured output plus Pydantic validation |
+| Storage | S3 | Photos in a private bucket; originals expire after 30 days |
 | Infra | Docker Compose on EC2, ECR, Terraform, SSM | One small server for the test period, reproducible infrastructure, no SSH port open |
 | CI/CD | GitHub Actions with OIDC | Tests against real Postgres, image builds, deploys with no long-lived AWS keys |
 
@@ -134,19 +146,21 @@ uvicorn app.main:app --reload --port 8010   # open http://localhost:8010
 
 ```text
 app/              FastAPI service: routers, services, Jinja2 templates
-model_service/    Separate container: SigLIP 2, the vocabulary (labels_ko.csv), benchmark script
+model_service/    Separate container: SigLIP 2 image embeddings, the vocabulary (labels_ko.csv), embed_words job, benchmark
 migrations/       Alembic migrations
-tests/            pytest suite (API, recognition client, Leitner logic, migrations, ...)
-eval/             Evaluation photos (not committed), results (committed)
-infra/            Docker Compose (Terraform and Nginx config coming in phase 2)
-docs/             PLAN.md (checklist), ARCHITECTURE.md (design), architecture.svg
+tests/            pytest suite (API, recognition, LLM validation, limits, migrations, server scripts, ...)
+eval/             Evaluation photos (not committed) and saved results
+infra/            Docker Compose (local and production), Nginx, server scripts, terraform/
+.github/          CI and deploy workflows
+docs/             Plan, architecture, and AWS / deploy / Gemini setup notes
 ```
 
 ## Documents
 
 - [Architecture](docs/ARCHITECTURE.md): how the system works, limits, security, what can go wrong, costs and scaling
 - [Build plan](docs/PLAN.md): goals, scope and the phased checklist
+- [Deploy](docs/DEPLOY.md), [AWS setup](docs/AWS_SETUP.md) and [Gemini setup](docs/GEMINI_SETUP.md): how production was set up, step by step
 
 ## Privacy
 
-User photos and evaluation photos are never committed to this repository. In the deployed app, original photos are deleted after 30 days, thumbnails are deleted with their card, and deleting an account removes all of its data.
+User photos and evaluation photos are never committed to this repository. In the deployed app, photos are stored in a private S3 bucket and originals are deleted after 30 days. Account deletion arrives in phase 4. Gemini is used on its paid tier, where Google doesn't use prompts or photos to improve its products.
