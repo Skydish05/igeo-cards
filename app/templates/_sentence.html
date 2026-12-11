@@ -1,0 +1,27 @@
+{# A word's example sentence. `s` has word_id, example and example_en.
+   fetch=True (new card, review card): a missing sentence is asked for once,
+   by GET /words/{id}/sentence, which replaces this block.
+   fetch=False (the deck, and that route's own reply): just "coming later", so
+   a page of 20 new cards doesn't start 20 Gemini calls at once. #}
+{% from "_speak.html" import speak %}
+{% if s.example %}
+<div class="space-y-1">
+  <div class="flex items-start gap-1 {{ justify | default('') }}">
+    <p class="grow-0 {{ size | default('') }}" lang="ko">{{ s.example }}</p>
+    {{ speak(s.example, "Listen to the sentence") }}
+  </div>
+  {# <details> hides the translation without JavaScript, so the learner tries
+     the Korean first. #}
+  {% if s.example_en %}
+  <details class="text-sm">
+    <summary class="cursor-pointer opacity-70">Show translation</summary>
+    <p class="mt-1 opacity-80">{{ s.example_en }}</p>
+  </details>
+  {% endif %}
+</div>
+{% elif fetch %}
+<p class="text-sm opacity-60" hx-get="/words/{{ s.word_id }}/sentence" hx-trigger="load"
+   hx-swap="outerHTML">Writing an example sentence…</p>
+{% else %}
+<p class="text-sm opacity-60">Example sentence coming later</p>
+{% endif %}

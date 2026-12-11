@@ -16,16 +16,7 @@
         {% if card.unverified %}<span class="badge badge-warning whitespace-nowrap" title="Suggested by AI, not yet checked by a person">Unverified</span>{% endif %}
       </div>
     </div>
-    {# No sentence when Gemini is switched off or today's cap is used up; the
-       next photo of this word after that writes one. #}
-    {% if card.example %}
-    <div class="flex items-start gap-1">
-      <p class="text-lg grow-0" lang="ko">{{ card.example }}</p>
-      {{ speak(card.example, "Listen to the sentence") }}
-    </div>
-    {% else %}
-    <p class="text-sm opacity-60">Example sentence coming later</p>
-    {% endif %}
+    {% with s=card, fetch=True, size="text-lg" %}{% include "_sentence.html" %}{% endwith %}
     {% if not created %}<p class="text-sm opacity-60">Already in your deck</p>{% endif %}
 
     {# <details> opens the form without JavaScript. The form posts JSON (json-enc),

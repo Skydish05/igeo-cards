@@ -23,12 +23,9 @@
           {{ speak(card.korean, "Listen to the word") }}
         </div>
         <p class="opacity-70">{{ card.romanization }}</p>
-        {% if card.example %}
-        <div class="flex items-start justify-center gap-1">
-          <p class="grow-0" lang="ko">{{ card.example }}</p>
-          {{ speak(card.example, "Listen to the sentence") }}
-        </div>
-        {% endif %}
+        {# Fetched as soon as the card loads, while the learner is still
+           thinking, so it's usually ready when the answer opens. #}
+        {% with s=card, fetch=True, justify="justify-center" %}{% include "_sentence.html" %}{% endwith %}
         {# json-enc: the route takes a JSON body like every other API route.
            hx-swap="none": the JSON result isn't shown; the HX-Trigger it sends
            makes #review load the next card. #}

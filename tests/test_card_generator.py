@@ -37,7 +37,7 @@ class FakeLLM:
 
 
 def reply(**overrides) -> str:
-    body = {"example": "컵에 물이 있어요."}
+    body = {"example": "컵에 물이 있어요.", "example_en": "There is water in the cup."}
     body.update(overrides)
     return json.dumps(body, ensure_ascii=False)
 
@@ -52,6 +52,7 @@ async def test_valid_reply_returns_card_on_first_call():
     assert card.romanization == "keop"
     assert card.topik_level == 1
     assert card.example == "컵에 물이 있어요."
+    assert card.example_en == "There is water in the cup."
 
 
 async def test_prompt_contains_vocabulary_from_entry():
@@ -132,3 +133,49 @@ async def test_gives_up_after_max_retries():
     assert len(llm.calls) == MAX_RETRIES + 1 == 3
     assert exc_info.value.attempts == 3
     assert exc_info.value.last_error
+
+
+@pytest.mark.parametrize(
+    "example_en, error",
+    [
+        ("컵에 물이 있어요.", "no Korean"),  # the sentence echoed, not translated
+        ("There is water in the 컵.", "no Korean"),
+        ("...", "no Korean"),  # no English words at all
+        ("", "at least 1 character"),
+    ],
+    ids=["echo", "mixed", "no-letters", "empty"],
+)
+async def test_a_translation_that_isnt_english_is_retried(example_en: str, error: str):
+    llm = FakeLLM(reply(example_en=example_en), reply())
+
+    card = await generate_card(CUP, llm)
+
+    assert len(llm.calls) == 2
+    assert error in llm.calls[1][-1]["content"]
+    assert card.example_en == "There is water in the cup."
+
+
+async def test_a_reply_without_a_translation_is_retried():
+    llm = FakeLLM(json.dumps({"example": "컵에 물이 있어요."}, ensure_ascii=False), reply())
+
+    await generate_card(CUP, llm)
+
+    assert len(llm.calls) == 2
+
+
+async def test_a_word_without_a_level_leaves_it_out_of_the_prompt():
+    # A word Gemini proposed has no TOPIK level until an admin sets one.
+    kettle = VocabEntry("electric kettle", "전기 주전자", "jeongi jujeonja", None)
+    llm = FakeLLM(reply(example="전기 주전자가 뜨거워요.", example_en="The kettle is hot."))
+
+    card = await generate_card(kettle, llm)
+
+    assert "TOPIK" not in llm.calls[0][-1]["content"]
+    assert "TOPIK level: 1" in (await _prompt_for(CUP))
+    assert card.topik_level is None
+
+
+async def _prompt_for(entry: VocabEntry) -> str:
+    llm = FakeLLM(reply())
+    await generate_card(entry, llm)
+    return llm.calls[0][-1]["content"]

@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.deps import get_llm, get_recognizer, get_storage, get_vocabulary
+from app.deps import get_llm, get_recognizer, get_storage
 from app.models import (
     LlmCall,
     LlmPurpose,
@@ -32,22 +32,19 @@ from app.services.storage import PhotoStorage
 
 BUCKET = "igeo-cards-test-photos"
 REGION = "ap-northeast-2"
-# A small fixed vocabulary, so these tests don't break when labels_ko.csv is edited.
-VOCAB = {
-    e.label_en: e
-    for e in (
-        VocabEntry("cup", "컵", "keop", 1),
-        VocabEntry("id card", "신분증", "sinbunjeung", 2),
-    )
-}
-SENTENCES = {"컵": "컵에 물이 있어요.", "신분증": "신분증을 보여 주세요."}
+# A small fixed vocabulary in the words table, so these tests don't break when
+# labels_ko.csv is edited. "ID card" keeps the CSV's spelling, as the seed sync does.
+SEED = (
+    VocabEntry("cup", "컵", "keop", 1),
+    VocabEntry("ID card", "신분증", "sinbunjeung", 2),
+)
 
 
 class FakeRecognizer:
     def __init__(self) -> None:
         self.label = "cup"
         self.confidence = 0.87
-        # The runner-up guesses after the top label; "tire" isn't in VOCAB.
+        # The runner-up guesses after the top label; "tire" isn't a word.
         self.others: tuple[tuple[str, float], ...] = (("ID card", 0.0002), ("tire", 0.0001))
         self.error: Exception | None = None
         self.seen: list[bytes] = []
@@ -66,15 +63,14 @@ class FakeRecognizer:
 
 
 class FakeLLM:
-    """Replies with a valid sentence for whichever word it was asked about, and
-    to a vision request (one with an image) with `vision_replies` in turn."""
+    """Answers a vision request (one with an image) with `vision_replies` in
+    turn. The photo routes never ask for a sentence, so a text request is
+    counted in `calls`, which these tests expect to stay 0."""
 
     model = "fake-llm"
 
     def __init__(self) -> None:
         self.calls = 0
-        self.reply: str | None = None  # set to force a specific (e.g. invalid) reply
-        self.error: Exception | None = None
         # "unsure" by default: a low-score photo then gets the picker, as
         # before the fallback existed. The last reply repeats.
         self.vision_replies: list[str] = ['{"answer": "unsure"}']
@@ -91,13 +87,7 @@ class FakeLLM:
             reply = self.vision_replies[min(len(self.vision_calls), len(self.vision_replies)) - 1]
             return LLMReply(reply, input_tokens=300, output_tokens=15)
         self.calls += 1
-        if self.error:
-            raise self.error
-        if self.reply is not None:
-            return LLMReply(self.reply, input_tokens=200, output_tokens=20)
-        word = next(w for w in SENTENCES if f"Korean word: {w}" in messages[1]["content"])
-        text = json.dumps({"example": SENTENCES[word]}, ensure_ascii=False)
-        return LLMReply(text, input_tokens=200, output_tokens=20)
+        raise AssertionError("the photo routes don't write sentences")
 
 
 @pytest.fixture
@@ -111,15 +101,31 @@ def s3():
 
 
 @pytest.fixture
-def fakes(client: TestClient, s3) -> SimpleNamespace:
+def fakes(client: TestClient, s3, db_session: Session) -> SimpleNamespace:
+    words = {
+        e.label_en: Word(
+            label_en=e.label_en,
+            korean=e.korean,
+            romanization=e.romanization,
+            topik_level=e.topik_level,
+            source=WordSource.SEED,
+            status=WordStatus.VERIFIED,
+        )
+        for e in SEED
+    }
+    db_session.add_all(words.values())
+    db_session.flush()
     fakes = SimpleNamespace(
-        recognizer=FakeRecognizer(), llm=FakeLLM(), storage=PhotoStorage(BUCKET, s3), s3=s3
+        recognizer=FakeRecognizer(),
+        llm=FakeLLM(),
+        storage=PhotoStorage(BUCKET, s3),
+        s3=s3,
+        words=words,
     )
     overrides = client.app.dependency_overrides
     overrides[get_recognizer] = lambda: fakes.recognizer
     overrides[get_llm] = lambda: fakes.llm
     overrides[get_storage] = lambda: fakes.storage
-    overrides[get_vocabulary] = lambda: VOCAB
     return fakes
 
 
@@ -149,7 +155,7 @@ def stored_keys(s3) -> list[str]:
     return [obj["Key"] for obj in s3.list_objects_v2(Bucket=BUCKET).get("Contents", [])]
 
 
-def test_cache_miss_generates_the_card_and_saves_everything(
+def test_a_confident_match_makes_the_card_and_saves_everything(
     client: TestClient, fakes: SimpleNamespace, db_session: Session
 ):
     response = upload(client, auth_headers(client))
@@ -159,57 +165,48 @@ def test_cache_miss_generates_the_card_and_saves_everything(
     assert body | {"card_id": None, "photo_id": None} == {
         "card_id": None,
         "photo_id": None,
+        "word_id": fakes.words["cup"].id,
         "label_en": "cup",
         "korean": "컵",
         "romanization": "keop",
         "topik_level": 1,
-        "example": "컵에 물이 있어요.",
+        # Not written during the upload: the page asks the sentence route.
+        "example": None,
+        "example_en": None,
         "confidence": 0.87,
         "unverified": False,
     }
-    assert fakes.llm.calls == 1
+    assert fakes.llm.calls == 0
     assert fakes.llm.vision_calls == []  # a confident match never asks Gemini
     card = db_session.get(UserCard, body["card_id"])
     photo = db_session.get(Photo, card.photo_id)
     assert (photo.confidence, photo.model_used, photo.latency_ms) == (0.87, "fake-siglip", 42)
     assert photo.route == PhotoRoute.FAST
-    assert photo.word_id == card.word_id
+    assert photo.word_id == card.word_id == fakes.words["cup"].id
     assert photo.s3_key.startswith(f"photos/{card.user_id}/")
     assert stored_keys(fakes.s3) == [photo.s3_key]
 
 
-def test_cache_hit_skips_the_llm(client: TestClient, fakes: SimpleNamespace, db_session: Session):
-    first = upload(client, auth_headers(client, "a@example.com"))
-    second = upload(client, auth_headers(client, "b@example.com"))
-
-    assert first.status_code == second.status_code == 201
-    assert second.json()["example"] == first.json()["example"]
-    assert fakes.llm.calls == 1
-    assert count(db_session, Word) == 1
-    assert count(db_session, UserCard) == 2
-
-
-def test_cached_word_with_outdated_vocabulary_is_regenerated(
+def test_a_word_with_a_sentence_returns_it(
     client: TestClient, fakes: SimpleNamespace, db_session: Session
 ):
-    # Cached before the CSV changed 학생증 to 신분증.
-    db_session.add(
-        Word(
-            label_en="id card",
-            korean="학생증",
-            romanization="haksaengjeung",
-            topik_level=2,
-            example="학생증이 있어요.",
-        )
-    )
+    cup = fakes.words["cup"]
+    cup.example, cup.example_en = "컵에 물이 있어요.", "There is water in the cup."
     db_session.flush()
-    fakes.recognizer.label = "ID card"  # as the model returns it; the cache key is normalized
 
     body = upload(client, auth_headers(client)).json()
 
-    assert (body["korean"], body["example"]) == ("신분증", "신분증을 보여 주세요.")
-    assert fakes.llm.calls == 1
-    assert count(db_session, Word) == 1
+    assert (body["example"], body["example_en"]) == (cup.example, cup.example_en)
+
+
+def test_vocabulary_comes_from_the_words_table(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    # Rule 1: an admin fix in the table is what the card shows.
+    fakes.words["cup"].korean = "머그컵"
+    db_session.flush()
+
+    assert upload(client, auth_headers(client)).json()["korean"] == "머그컵"
 
 
 def test_same_object_twice_returns_the_existing_card(
@@ -238,15 +235,16 @@ def test_htmx_upload_gets_the_card_as_an_html_fragment(
     # Same status codes as the JSON API, so both clients see one contract.
     assert (first.status_code, second.status_code) == (201, 200)
     assert first.headers["content-type"].startswith("text/html")
-    for text in ("컵", "keop", "cup", "TOPIK 1", "컵에 물이 있어요.", "This is wrong"):
+    for text in ("컵", "keop", "cup", "TOPIK 1", "This is wrong"):
         assert text in first.text
     # The raw score isn't shown: a correct guess can score 0.01 and read as "1%".
     assert "87%" not in first.text
     photo_id = db_session.scalars(select(Photo.id).order_by(Photo.id)).first()
     assert f'name="photo_id" value="{photo_id}"' in first.text
-    # Listen buttons for the word and the sentence.
     assert 'data-speak="컵"' in first.text
-    assert 'data-speak="컵에 물이 있어요."' in first.text
+    # No sentence yet: the card asks for it once it's on the page.
+    word_id = fakes.words["cup"].id
+    assert f'hx-get="/words/{word_id}/sentence" hx-trigger="load"' in first.text
     assert "Already in your deck" not in first.text
     assert "Already in your deck" in second.text
 
@@ -303,18 +301,7 @@ def return_unknown_label(fakes):
     fakes.recognizer.label = "spaceship"
 
 
-def return_invalid_llm_replies(fakes):
-    fakes.llm.reply = "not json"
-
-
-def break_llm(fakes):
-    fakes.llm.error = LLMError("gemini down")
-
-
-@pytest.mark.parametrize(
-    "break_something",
-    [break_recognizer, return_unknown_label, return_invalid_llm_replies, break_llm],
-)
+@pytest.mark.parametrize("break_something", [break_recognizer, return_unknown_label])
 def test_upstream_failures_return_502_and_store_nothing(
     client: TestClient, fakes: SimpleNamespace, db_session: Session, break_something
 ):
@@ -325,7 +312,7 @@ def test_upstream_failures_return_502_and_store_nothing(
 
     assert response.status_code == 502
     assert stored_keys(fakes.s3) == []
-    assert count(db_session, Photo) == count(db_session, UserCard) == count(db_session, Word) == 0
+    assert count(db_session, Photo) == count(db_session, UserCard) == 0
 
 
 # --- Daily upload limit (USER_DAILY_UPLOADS, users.daily_quota) ---
@@ -390,151 +377,7 @@ def test_unrecognized_photos_count_but_labeling_one_does_not(
     assert upload(client, headers).status_code == 429
 
 
-# --- No sentence when Gemini is off or today's cap is used up ---
-
-
-def configure(client: TestClient, **settings) -> None:
-    updated = get_settings().model_copy(update=settings)
-    client.app.dependency_overrides[get_settings] = lambda: updated
-
-
-def test_with_gemini_switched_off_the_card_comes_without_a_sentence(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    configure(client, gemini_enabled=False)
-
-    response = upload(client, auth_headers(client))
-
-    assert response.status_code == 201
-    body = response.json()
-    assert (body["korean"], body["example"]) == ("컵", None)
-    assert fakes.llm.calls == 0
-    assert llm_calls(db_session) == []
-
-
-def test_at_the_daily_cap_new_words_get_no_sentence(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    configure(client, gemini_daily_cap=1)
-    headers = auth_headers(client)
-
-    first = upload(client, headers).json()  # cup: the one call allowed today
-    fakes.recognizer.label = "id card"
-    second = upload(client, headers).json()
-
-    assert first["example"] == "컵에 물이 있어요."
-    assert (second["korean"], second["example"]) == ("신분증", None)
-    assert fakes.llm.calls == 1
-    assert len(llm_calls(db_session)) == 1
-
-
-def test_the_sentence_is_written_once_gemini_is_back(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    headers = auth_headers(client)
-    configure(client, gemini_enabled=False)
-    assert upload(client, headers).json()["example"] is None
-
-    configure(client, gemini_enabled=True)
-    again = upload(client, headers)
-
-    assert again.status_code == 200  # the same card as before...
-    assert again.json()["example"] == "컵에 물이 있어요."  # ...now with its sentence
-    assert count(db_session, Word) == 1
-
-
-def test_a_stale_sentence_is_cleared_rather_than_shown_while_gemini_is_off(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    # Cached before the CSV changed 학생증 to 신분증; the old sentence uses the old word.
-    db_session.add(
-        Word(
-            label_en="id card",
-            korean="학생증",
-            romanization="haksaengjeung",
-            topik_level=2,
-            example="학생증이 있어요.",
-        )
-    )
-    db_session.flush()
-    configure(client, gemini_enabled=False)
-    fakes.recognizer.label = "id card"
-
-    body = upload(client, auth_headers(client)).json()
-
-    assert (body["korean"], body["example"]) == ("신분증", None)
-
-
-def test_htmx_card_without_a_sentence_says_it_is_coming(client: TestClient, fakes: SimpleNamespace):
-    configure(client, gemini_enabled=False)
-
-    response = upload(client, auth_headers(client) | {"HX-Request": "true"})
-
-    assert "Example sentence coming later" in response.text
-    assert "Listen to the sentence" not in response.text
-
-
-# --- llm_calls: every Gemini request is recorded (CLAUDE.md rule 10) ---
-
-
-def llm_calls(db: Session) -> list[tuple]:
-    return [
-        tuple(row)
-        for row in db.execute(
-            select(
-                LlmCall.purpose,
-                LlmCall.model,
-                LlmCall.input_tokens,
-                LlmCall.output_tokens,
-                LlmCall.ok,
-                LlmCall.user_id,
-            ).order_by(LlmCall.id)
-        )
-    ]
-
-
-def only_user_id(db: Session) -> int:
-    return db.scalars(select(User.id)).one()
-
-
-def test_a_new_sentence_records_one_call_and_a_cached_word_none(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    headers = auth_headers(client)
-
-    upload(client, headers)
-    upload(client, headers)  # same word, now cached
-
-    user_id = only_user_id(db_session)
-    assert llm_calls(db_session) == [(LlmPurpose.SENTENCE, "fake-llm", 200, 20, True, user_id)]
-    assert db_session.scalars(select(LlmCall.latency_ms)).one() >= 0
-
-
-def test_every_invalid_reply_is_recorded(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    # Each retry is a separate billed request.
-    fakes.llm.reply = "not json"
-
-    assert upload(client, auth_headers(client)).status_code == 502
-
-    user_id = only_user_id(db_session)
-    attempt = (LlmPurpose.SENTENCE, "fake-llm", 200, 20, True, user_id)
-    assert llm_calls(db_session) == [attempt] * (MAX_RETRIES + 1)
-
-
-def test_a_failed_request_is_recorded_as_not_ok(
-    client: TestClient, fakes: SimpleNamespace, db_session: Session
-):
-    fakes.llm.error = LLMError("gemini down")
-
-    assert upload(client, auth_headers(client)).status_code == 502
-
-    user_id = only_user_id(db_session)
-    assert llm_calls(db_session) == [(LlmPurpose.SENTENCE, "fake-llm", None, None, False, user_id)]
-
-
-def test_storage_failure_returns_502_but_keeps_the_generated_word(
+def test_storage_failure_returns_502_and_saves_nothing(
     client: TestClient, fakes: SimpleNamespace, db_session: Session
 ):
     fakes.storage = PhotoStorage("bucket-that-does-not-exist", fakes.s3)
@@ -543,15 +386,13 @@ def test_storage_failure_returns_502_but_keeps_the_generated_word(
 
     assert response.status_code == 502
     assert count(db_session, Photo) == count(db_session, UserCard) == 0
-    # The LLM call was already paid for, so its result stays cached.
-    assert count(db_session, Word) == 1
 
 
 def test_db_failure_after_upload_deletes_the_photo(
     client: TestClient, fakes: SimpleNamespace, db_session: Session, monkeypatch
 ):
     headers = auth_headers(client)
-    upload(client, headers)  # warm the cache, so the failing request's only commit is the last
+    upload(client, headers)  # a first photo, which must survive the second's failure
     assert len(stored_keys(fakes.s3)) == 1
 
     def failing_commit():
@@ -621,15 +462,15 @@ def test_low_score_makes_no_card_and_offers_the_guesses(
         "candidates": [
             {"label_en": "cup", "korean": "컵", "romanization": "keop", "score": 0.00003},
             {
-                "label_en": "id card",
+                "label_en": "ID card",
                 "korean": "신분증",
                 "romanization": "sinbunjeung",
                 "score": 0.0002,
             },
         ],
     }
-    # Gemini was asked (the fake answers "unsure"), wrote no sentence, and no
-    # card was made; the photo is kept (eval data, and for the pick).
+    # Gemini was asked (the fake answers "unsure") and no card was made; the
+    # photo is kept (eval data, and for the pick).
     assert (count(db_session, UserCard), fakes.llm.calls, len(fakes.llm.vision_calls)) == (
         0,
         0,
@@ -681,9 +522,9 @@ def test_picking_a_word_makes_the_card(
 
     assert response.status_code == 201
     body = response.json()
-    assert (body["korean"], body["example"], body["confidence"]) == (
+    assert (body["word_id"], body["korean"], body["confidence"]) == (
+        fakes.words["ID card"].id,
         "신분증",
-        SENTENCES["신분증"],
         None,
     )
     photo = db_session.get(Photo, photo_id)
@@ -692,7 +533,7 @@ def test_picking_a_word_makes_the_card(
     # Marked as the user's label, so evaluation doesn't count it as a model prediction.
     # The pick is marked by the route; model_used still names SigLIP.
     assert (photo.route, photo.model_used) == (PhotoRoute.USER, "fake-siglip")
-    assert fakes.llm.calls == 1
+    assert fakes.llm.calls == 0
 
 
 def test_htmx_pick_returns_the_card_fragment(client: TestClient, fakes: SimpleNamespace):
@@ -803,9 +644,8 @@ def test_gemini_picks_a_candidate(client: TestClient, fakes: SimpleNamespace, db
 
     assert response.status_code == 201
     body = response.json()
-    assert (body["label_en"], body["korean"], body["unverified"]) == ("id card", "신분증", False)
+    assert (body["label_en"], body["korean"], body["unverified"]) == ("ID card", "신분증", False)
     assert body["confidence"] is None  # SigLIP's score was for its own guess
-    assert body["example"] == "신분증을 보여 주세요."  # a seed word gets its sentence
     # Gemini saw the photo and all the candidates.
     request = fakes.llm.vision_calls[0]
     assert request["image"] == fakes.recognizer.seen[0]
@@ -828,17 +668,20 @@ def test_gemini_proposes_a_new_word_saved_as_unverified(
     assert body | {"card_id": None, "photo_id": None} == {
         "card_id": None,
         "photo_id": None,
+        "word_id": db_session.scalars(
+            select(Word.id).where(Word.label_en == "electric kettle")
+        ).one(),
         "label_en": "electric kettle",
         "korean": "전기 주전자",
         "romanization": "jeongi jujeonja",
         "topik_level": None,  # set by the admin at review
-        "example": None,  # the lazy sentence route writes it (next item)
+        "example": None,  # the sentence route writes it, as for any word
+        "example_en": None,
         "confidence": None,
         "unverified": True,
     }
     word = db_session.scalars(select(Word).where(Word.label_en == "electric kettle")).one()
     assert (word.status, word.source) == (WordStatus.UNVERIFIED, WordSource.VLM)
-    assert fakes.llm.calls == 0  # no sentence call for a word outside the CSV
 
 
 def test_a_second_user_with_the_same_new_object_shares_the_word(
@@ -852,7 +695,7 @@ def test_a_second_user_with_the_same_new_object_shares_the_word(
     body = upload(client, auth_headers(client, "second@example.com")).json()
 
     assert body["korean"] == "전기 주전자"
-    assert count(db_session, Word) == 1
+    assert count(db_session, Word) == len(SEED) + 1
     assert count(db_session, UserCard) == 2
 
 
@@ -866,7 +709,7 @@ def test_a_new_answer_naming_a_seed_word_uses_the_seed_word(
     body = upload(client, auth_headers(client)).json()
 
     assert (body["label_en"], body["korean"], body["unverified"]) == ("cup", "컵", False)
-    assert body["example"] == "컵에 물이 있어요."
+    assert count(db_session, Word) == 2  # no unverified copy of cup
 
 
 def test_a_rejected_label_gets_the_picker(

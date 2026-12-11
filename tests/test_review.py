@@ -117,6 +117,8 @@ def test_htmx_review_shows_the_front_and_triggers_a_reload(client: TestClient, d
     assert f'hx-post="/review/{card.id}"' in page.text
     # The Listen button sits in the hidden answer, so it can't give the word away.
     assert page.text.index("Show answer") < page.text.index('data-speak="cup-ko"')
+    # No sentence yet: asked for as the card loads, so it's ready by the answer.
+    assert f'hx-get="/words/{card.word_id}/sentence" hx-trigger="load"' in page.text
     assert answer.headers["HX-Trigger"] == "card-reviewed"
     assert "All done for now" in done.text and "due in 2 days" in done.text
 

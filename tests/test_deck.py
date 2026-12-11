@@ -49,11 +49,13 @@ def test_deck_lists_only_my_cards_newest_first(client: TestClient, db_session: S
     assert [c["label_en"] for c in body["items"]] == ["banana", "cup"]
     assert body["items"][0] | {"card_id": None, "next_review_at": None, "created_at": None} == {
         "card_id": None,
+        "word_id": db_session.scalars(select(Word.id).where(Word.label_en == "banana")).one(),
         "label_en": "banana",
         "korean": "banana-ko",
         "romanization": "banana-rom",
         "topik_level": 1,
         "example": None,
+        "example_en": None,
         "unverified": False,
         "box": 1,
         "next_review_at": None,
@@ -100,6 +102,10 @@ def test_htmx_deck_is_html_with_a_show_more_button(client: TestClient, db_sessio
     assert 'data-speak="a-ko"' in first.text and 'data-speak="c-ko"' in last.text
     # These words have no example sentence yet, so there is nothing to read out.
     assert "Listen to the sentence" not in first.text
+    # And the deck doesn't ask for them: a page of new words would start a
+    # Gemini call per card at once.
+    assert "Example sentence coming later" in first.text
+    assert "/sentence" not in first.text
     # A later page is just more list items: no header, and no button after the last page.
     assert "c-ko" in last.text and "3 cards" not in last.text and "Show more" not in last.text
 
@@ -137,3 +143,17 @@ def test_htmx_empty_deck_says_so(client: TestClient, db_session: Session):
 )
 def test_due_label(delta: timedelta, label: str):
     assert due_label(NOW + delta, now=NOW) == label
+
+
+def test_htmx_deck_shows_the_sentence_with_a_hidden_translation(
+    client: TestClient, db_session: Session
+):
+    headers, me = login(client, db_session, "me@example.com")
+    word = add_card(db_session, me, "cup").word
+    word.example, word.example_en = "컵이 있어요.", "There is a cup."
+    db_session.flush()
+
+    response = client.get("/cards", headers=headers | {"HX-Request": "true"})
+
+    assert 'data-speak="컵이 있어요."' in response.text
+    assert "Show translation" in response.text and "There is a cup." in response.text

@@ -13,7 +13,6 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import User
 from app.security import decode_access_token
-from app.services.cache import Vocabulary, load_vocabulary
 from app.services.card_generator import LLMClient
 from app.services.llm import GeminiClient
 from app.services.recognizer import Recognizer
@@ -54,11 +53,6 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 # External clients as cached dependencies: built once on first use and shared by
 # every request (connection reuse), and replaceable with fakes in tests through
 # app.dependency_overrides, with no monkeypatching.
-@lru_cache
-def get_vocabulary() -> Vocabulary:
-    return load_vocabulary(get_settings().vocab_path)
-
-
 @lru_cache
 def get_recognizer() -> Recognizer:
     return Recognizer(get_settings().model_service_url)

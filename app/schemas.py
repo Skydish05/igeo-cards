@@ -47,14 +47,18 @@ class MeOut(BaseModel):
 
 class CardOut(BaseModel):
     card_id: int
+    # For GET /words/{word_id}/sentence, which writes the sentence if it's missing.
+    word_id: int
     label_en: str
     korean: str
     romanization: str
     # None for a word Gemini proposed: the admin sets the level at review.
     topik_level: int | None
-    # None when Gemini is switched off or today's cap is used up; the page shows
-    # "coming later" and the next photo of the word after that writes it.
+    # None until GET /words/{word_id}/sentence has written it: the card doesn't
+    # wait for the sentence (the slowest LLM call).
     example: str | None
+    # Its English translation, hidden on the page until tapped.
+    example_en: str | None
     # The model's raw score for this label. Returned for clients and debugging but
     # not shown on the page: SigLIP scores are independent probabilities, so a
     # correct guess can score 0.01 and would read as "1% sure". None when the user
@@ -73,17 +77,28 @@ class DeckCard(BaseModel):
     """A card as the deck shows it: the word plus the user's Leitner state."""
 
     card_id: int
+    word_id: int
     label_en: str
     korean: str
     romanization: str
     topik_level: int | None
-    # Nullable like words.example: a vocabulary fix voids the sentence until it
-    # is regenerated, and the card should still be listed meanwhile.
+    # Nullable like words.example: not written yet, or voided by a vocabulary
+    # fix; the card is still listed meanwhile.
     example: str | None
+    example_en: str | None
     unverified: bool = False
     box: int
     next_review_at: datetime
     created_at: datetime
+
+
+class SentenceOut(BaseModel):
+    """A word's example sentence. Both None means "coming later": Gemini is off,
+    today's cap is used up, or the call failed; asking again later retries."""
+
+    word_id: int
+    example: str | None
+    example_en: str | None
 
 
 class CardList(BaseModel):

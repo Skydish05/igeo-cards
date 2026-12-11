@@ -1,9 +1,9 @@
 """Generate the LLM-written parts of a vocabulary card, validated and retried.
 
-The vocabulary fields (Korean word, romanization, TOPIK level) come from
-labels_ko.csv and are passed in; the LLM only writes one Korean example
-sentence. The final Card copies the vocabulary fields from the input entry, so
-nothing the LLM returns can change them.
+The vocabulary fields (Korean word, romanization, TOPIK level) come from the
+words table and are passed in; the LLM only writes one Korean example sentence
+and its English translation. The final Card copies the vocabulary fields from
+the input entry, so nothing the LLM returns can change them (rule 1).
 """
 
 import json
@@ -25,6 +25,8 @@ from pydantic import (
 MAX_RETRIES = 2
 
 LATIN_LETTER = re.compile(r"[A-Za-z]")
+# Hangul syllables and jamo: a translation containing any is not a translation.
+HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 
 
 class Message(TypedDict):
@@ -72,12 +74,13 @@ class LLMError(Exception):
 
 @dataclass(frozen=True)
 class VocabEntry:
-    """One row of labels_ko.csv: the source of truth for vocabulary fields."""
+    """A word's vocabulary fields: a row of labels_ko.csv, or of the words table
+    (where a word Gemini proposed has no TOPIK level until review)."""
 
     label_en: str
     korean: str
     romanization: str
-    topik_level: int
+    topik_level: int | None
 
 
 class LLMCardContent(BaseModel):
@@ -91,6 +94,9 @@ class LLMCardContent(BaseModel):
 
     # Length cap stops a rambling or looping model from filling the card.
     example: str = Field(min_length=1, max_length=120)
+    # Its English translation, hidden on the card until tapped. Longer cap:
+    # English takes more characters than Korean for the same sentence.
+    example_en: str = Field(min_length=1, max_length=200)
 
     @field_validator("example")
     @classmethod
@@ -106,15 +112,25 @@ class LLMCardContent(BaseModel):
             raise ValueError("example must be Korean only, with no English")
         return example
 
+    @field_validator("example_en")
+    @classmethod
+    def translation_is_english(cls, example_en: str) -> str:
+        # Models sometimes echo the Korean sentence instead of translating it.
+        if HANGUL.search(example_en) or not LATIN_LETTER.search(example_en):
+            raise ValueError("example_en must be the English translation, with no Korean")
+        return example_en
+
 
 class Card(BaseModel):
-    """A finished card: vocabulary fields from the CSV plus the LLM-written example."""
+    """A finished card: the vocabulary fields passed in, plus the LLM-written
+    sentence and translation."""
 
     label_en: str
     korean: str
     romanization: str
-    topik_level: int
+    topik_level: int | None
     example: str
+    example_en: str
 
 
 class CardGenerationError(Exception):
@@ -136,7 +152,8 @@ Rules:
 - Write exactly 1 short, natural example sentence in Korean at beginner level.
 - The sentence must contain the given Korean word exactly as written
   (particles after it are fine).
-- Write the sentence in Korean only, with no English translation.
+- "example" is the sentence in Korean only; put its natural English translation
+  in "example_en", with no Korean.
 - Do not include the word, romanization, or level in your reply; they are fixed."""
 
 
@@ -145,9 +162,11 @@ def build_messages(entry: VocabEntry) -> list[Message]:
     user = (
         f"English: {entry.label_en}\n"
         f"Korean word: {entry.korean}\n"
-        f"Romanization: {entry.romanization}\n"
-        f"TOPIK level: {entry.topik_level}"
+        f"Romanization: {entry.romanization}"
     )
+    # A word Gemini proposed has no level until review; "beginner" still applies.
+    if entry.topik_level is not None:
+        user += f"\nTOPIK level: {entry.topik_level}"
     return [
         {"role": "system", "content": SYSTEM_PROMPT.format(schema=schema)},
         {"role": "user", "content": user},
@@ -196,5 +215,6 @@ async def generate_card(entry: VocabEntry, client: LLMClient) -> Card:
             romanization=entry.romanization,
             topik_level=entry.topik_level,
             example=content.example,
+            example_en=content.example_en,
         )
     raise CardGenerationError(entry.label_en, MAX_RETRIES + 1, last_error)

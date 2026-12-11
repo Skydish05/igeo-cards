@@ -30,7 +30,7 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 1. **Upload.** The phone resizes the photo and sends it to the API (FastAPI). The API checks the file and the user's daily limit, then stores the photo in S3.
 2. **Recognize on our own server.** A separate model service runs [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) and compares the photo with a curated vocabulary of everyday objects (`model_service/labels_ko.csv`, 308 words). Each word has a hand-checked Korean word, romanization and TOPIK level.
 3. **Ask Gemini only when unsure.** When the match score is low, Gemini looks at the photo and either picks one of the top candidates or proposes a new word. New words are marked **unverified** until an admin reviews them. After approval, the fast path learns them, so the share of photos that need Gemini should fall over time.
-4. **Write the example sentence once.** Gemini writes one beginner Korean sentence (plus, from phase 3, an English translation that stays hidden until tapped). The output is validated against a Pydantic schema, retried at most twice, and cached per word, so every user who photographs a cup shares one generated sentence.
+4. **Write the example sentence once.** Gemini writes one beginner Korean sentence and its English translation, which stays hidden until tapped. The card appears first; the sentence loads in a second request, so the photo never waits for it. The output is validated against a Pydantic schema, retried at most twice, and stored on the word under a Postgres lock, so every user who photographs a cup shares one generated sentence and one Gemini call.
 5. **Review.** Cards go into the user's deck. A correct answer moves a card up a box (review after 1, 2, 4, 8, then 16 days); a wrong answer sends it back to box 1.
 
 **Grounding rule:** the LLM never invents or changes the vocabulary. The Korean word, romanization and level come from the reviewed word list; the LLM only writes the sentence, and any word it proposes stays visibly unverified until a human checks it.
@@ -41,7 +41,7 @@ This is the target design. Steps 2, 4 and 5 work today; the rest arrive in phase
 | --- | --- |
 | Photo upload: type and size checks, resizing, S3 storage | ✅ Built |
 | Recognition: SigLIP 2 image embeddings from a separate model service, matched to words in pgvector | ✅ Built (same top 3 as the old classifier on the bench photos; before/after benchmark next) |
-| Example sentences from Gemini with schema validation, retries and a shared cache | ✅ Built |
+| Example sentences with a hidden English translation, written once per word on first view (schema validation, retries, a Postgres advisory lock) | ✅ Built |
 | "Pick the right word" screen when recognition is unsure | ✅ Built |
 | Register and login (Argon2, JWT), `GET /me` | ✅ Built |
 | Deck with paging and box filter, card deletion | ✅ Built |
