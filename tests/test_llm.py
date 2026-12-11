@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from google.genai import errors
+from google.genai import errors, types
 
 from app.services.card_generator import LLMError, LLMReply, Message
 from app.services.llm import GeminiClient
@@ -82,3 +82,31 @@ async def test_api_error_becomes_llm_error():
 
     with pytest.raises(LLMError):
         await gemini(FakeModels(error=error)).complete(MESSAGES)
+
+
+async def test_a_photo_goes_first_in_the_first_user_turn_at_low_resolution():
+    models = FakeModels(text='{"answer": "unsure"}')
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+
+    await gemini(models).complete(MESSAGES, image=b"\xff\xd8jpeg", json_schema=schema)
+
+    request = models.requests[0]
+    first_user = request["contents"][0]
+    assert first_user.role == "user"
+    assert first_user.parts[0].inline_data.data == b"\xff\xd8jpeg"
+    assert first_user.parts[0].inline_data.mime_type == "image/jpeg"
+    assert first_user.parts[1].text == "Korean word: 컵"
+    # Only once: the retry turns later in the conversation carry no copy.
+    assert sum(p.inline_data is not None for c in request["contents"] for p in c.parts) == 1
+    config = request["config"]
+    assert config.media_resolution == types.MediaResolution.MEDIA_RESOLUTION_LOW
+    assert config.response_json_schema == schema
+
+
+async def test_text_only_calls_set_no_media_resolution_or_schema():
+    models = FakeModels(text='{"example": "컵이 있어요."}')
+
+    await gemini(models).complete(MESSAGES)
+
+    config = models.requests[0]["config"]
+    assert (config.media_resolution, config.response_json_schema) == (None, None)

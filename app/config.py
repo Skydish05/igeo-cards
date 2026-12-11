@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     # bounds the bill even with many fake accounts. At the cap, cards are made
     # without a sentence until midnight.
     gemini_daily_cap: int = Field(default=500, ge=0)
+    # Gemini vision-fallback requests per user per Seoul day. Requests, not
+    # photos: a validation retry is billed like a first try. One user can't
+    # spend the global cap above on their own; past it they get the picker.
+    user_daily_fallbacks: int = Field(default=10, ge=0)
 
     # Kill switches: stop abuse with one config change and a restart.
     gemini_enabled: bool = True

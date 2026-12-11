@@ -1,6 +1,8 @@
+import logging
 from datetime import datetime
 from typing import Annotated
 
+import anyio.from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import delete, func, select
@@ -17,11 +19,12 @@ from app.deps import (
     get_storage,
     get_vocabulary,
 )
-from app.models import Photo, UserCard, Word
+from app.models import LlmPurpose, Photo, PhotoRoute, UserCard, Word, WordStatus
 from app.schemas import Candidate, CardList, CardOut, DeckCard, LabelIn, UnrecognizedOut
 from app.services.cache import (
     UnknownLabelError,
     Vocabulary,
+    find_or_create_proposed_word,
     get_or_create_word,
     normalize_label,
 )
@@ -29,16 +32,24 @@ from app.services.card_generator import CardGenerationError, LLMClient, LLMError
 from app.services.images import MAX_UPLOAD_BYTES, ImageError, prepare_upload
 from app.services.limits import (
     all_uploads_today,
+    fallback_allowed,
     gemini_available,
     seconds_until_reset,
     upload_limit,
     uploads_today,
 )
+from app.services.llm_calls import RecordingClient, save_calls
 from app.services.recognizer import Recognition, RecognitionError, Recognizer
 from app.services.storage import PhotoStorage, StorageError
+from app.services.vision import VisionError, identify_object
 from app.templating import templates, wants_html
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["cards"])
+
+# Gemini gets all of Recognition.candidates (10); a person picks from 3.
+PICKER_SIZE = 3
 
 
 def to_deck_card(card: UserCard) -> DeckCard:
@@ -50,6 +61,7 @@ def to_deck_card(card: UserCard) -> DeckCard:
         romanization=card.word.romanization,
         topik_level=card.word.topik_level,
         example=card.word.example,
+        unverified=card.word.status == WordStatus.UNVERIFIED,
         box=card.box,
         next_review_at=card.next_review_at,
         created_at=card.created_at,
@@ -79,12 +91,17 @@ def _save_photo(
     jpeg: bytes,
     recognition: Recognition,
     word_id: int | None,
+    route: PhotoRoute | None,
+    vlm: tuple[str, int] | None = None,
 ) -> tuple[Photo, int | None, bool]:
     """Upload, record the photo, and add its word to the deck when there is one.
 
     Returns (photo, card id or None, created). word_id is None for a photo the
     model couldn't recognize: it's still stored, as an evaluation example and so
     the user can pick its word without uploading again.
+    `vlm` is (Gemini model, its total latency in ms) when the fallback ran. The
+    latency always includes it; the photo records the Gemini model only when
+    Gemini named the word, and SigLIP's otherwise (its confidence is SigLIP's).
     """
     try:
         s3_key = storage.put_photo(user_id, jpeg)
@@ -95,9 +112,12 @@ def _save_photo(
             user_id=user_id,
             s3_key=s3_key,
             word_id=word_id,
+            # SigLIP's top score even on the fallback path: the eval's threshold
+            # sweep needs it for every photo.
             confidence=recognition.confidence,
-            model_used=recognition.model_id,
-            latency_ms=recognition.latency_ms,
+            model_used=vlm[0] if vlm and word_id is not None else recognition.model_id,
+            latency_ms=recognition.latency_ms + (vlm[1] if vlm else 0),
+            route=route,
         )
         db.add(photo)
         db.flush()  # assigns photo.id for the card row
@@ -128,6 +148,34 @@ def _card_response(
     return card
 
 
+def _unrecognized_response(
+    request: Request, photo: Photo, recognition: Recognition, vocab: Vocabulary
+) -> Response:
+    unrecognized = UnrecognizedOut(
+        detail="Couldn't recognize this object",
+        photo_id=photo.id,
+        candidates=[
+            Candidate(
+                label_en=entry.label_en,
+                korean=entry.korean,
+                romanization=entry.romanization,
+                score=score,
+            )
+            for label, score in recognition.candidates[:PICKER_SIZE]
+            # Skipped rather than failing: a guess the CSV lacks (the two
+            # copies drifted) just isn't offered.
+            if (entry := vocab.get(normalize_label(label))) is not None
+        ],
+    )
+    # 422, not 200: nothing was created, and a client that only handles
+    # success must not mistake this for a card.
+    if wants_html(request):
+        return templates.TemplateResponse(
+            request, "_unrecognized.html", {"result": unrecognized}, status_code=422
+        )
+    return JSONResponse(unrecognized.model_dump(), status_code=422)
+
+
 def _word_or_http_error(
     db: Session,
     vocab: Vocabulary,
@@ -155,6 +203,50 @@ def _word_or_http_error(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Card generation failed") from exc
 
 
+def _identify_with_gemini(
+    db: Session,
+    jpeg: bytes,
+    recognition: Recognition,
+    llm: LLMClient,
+    user_id: int,
+    vocab: Vocabulary,
+) -> tuple[str | None, int]:
+    """The vision fallback. Returns (the word's label_en or None, Gemini's total
+    latency in ms). A "new" answer has its word found or created here.
+
+    None means "show the picker": Gemini was unsure, kept failing validation,
+    was unreachable, or proposed a label rejected at review. A Gemini problem
+    never fails the upload; the photo is still stored for the user to label.
+    """
+    # End the read transaction before the slow call, as get_or_create_word does.
+    db.commit()
+    recorder = RecordingClient(llm)
+    labels = [label for label, _ in recognition.candidates]
+    try:
+        answer = anyio.from_thread.run(identify_object, jpeg, labels, recorder)
+    except (VisionError, LLMError) as exc:
+        logger.warning("vision fallback gave no answer: %s", exc)
+        answer = None
+    finally:
+        # Every attempt was a billed request; both daily limits count them.
+        save_calls(db, recorder.calls, LlmPurpose.VISION, user_id)
+        db.commit()
+    latency_ms = sum(call.latency_ms for call in recorder.calls)
+
+    if answer is None or answer.answer == "unsure":
+        return None, latency_ms
+    if answer.answer == "candidate":
+        # Validated to be one of the candidates, in the candidate's own spelling.
+        return answer.label_en, latency_ms
+    if (entry := vocab.get(normalize_label(answer.label_en))) is not None:
+        # A "new" object that is a seed word after all (just not among this
+        # photo's candidates): the CSV's word, never an unverified copy.
+        return entry.label_en, latency_ms
+    word = find_or_create_proposed_word(db, answer.label_en, answer.korean, answer.romanization)
+    db.commit()
+    return (word.label_en if word else None), latency_ms
+
+
 # A plain `def`: SQLAlchemy and boto3 are sync, so FastAPI runs this in a worker
 # thread and blocking calls don't stall the event loop. The trade-off is that a
 # cache miss holds that thread while the LLM answers.
@@ -173,8 +265,9 @@ def _word_or_http_error(
         429: {"description": "Daily photo limit reached; Retry-After says when it resets"},
         422: {
             "model": UnrecognizedOut,
-            "description": "Top score below RECOGNITION_MIN_SCORE: no card; pick a word "
-            "with POST /photos/{photo_id}/label",
+            "description": "Top score below RECOGNITION_MIN_SCORE and the Gemini fallback "
+            "couldn't name it (or isn't allowed today): no card; pick a word with "
+            "POST /photos/{photo_id}/label",
         },
         502: {"description": "Model service, LLM or storage failure"},
     },
@@ -226,50 +319,42 @@ def create_card_from_photo(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Object recognition failed") from exc
 
     # The zero-shot model always names *some* label from the list, even for an
-    # object that isn't on it (a tire comes back as "car"). A very low top score
-    # is the signal for that, so instead of a card that looks just as sure as a
-    # correct one, ask the user. No LLM call is spent on a guess nobody trusts.
+    # object that isn't on it (a tire comes back as "car"). A low top score is
+    # the signal for that. Then Gemini looks at the photo, if the limits allow;
+    # if it can't name the object either, the user picks.
+    route = PhotoRoute.FAST
+    label: str | None = recognition.label_en
+    vlm: tuple[str, int] | None = None
     if recognition.confidence < settings.recognition_min_score:
-        photo, _, _ = _save_photo(db, storage, user.id, jpeg, recognition, word_id=None)
-        unrecognized = UnrecognizedOut(
-            detail="Couldn't recognize this object",
-            photo_id=photo.id,
-            candidates=[
-                Candidate(
-                    label_en=entry.label_en,
-                    korean=entry.korean,
-                    romanization=entry.romanization,
-                    score=score,
-                )
-                for label, score in recognition.candidates
-                # Skipped rather than failing: a guess the CSV lacks (the two
-                # copies drifted) just isn't offered.
-                if (entry := vocab.get(normalize_label(label))) is not None
-            ],
-        )
-        # 422, not 200: nothing was created, and a client that only handles
-        # success must not mistake this for a card.
-        if wants_html(request):
-            return templates.TemplateResponse(
-                request, "_unrecognized.html", {"result": unrecognized}, status_code=422
+        route, label = PhotoRoute.VLM, None
+        if fallback_allowed(db, settings, user.id, now):
+            label, vlm_ms = _identify_with_gemini(db, jpeg, recognition, llm, user.id, vocab)
+            vlm = (llm.model, vlm_ms)
+        if label is None:
+            photo, _, _ = _save_photo(
+                db, storage, user.id, jpeg, recognition, word_id=None, route=None, vlm=vlm
             )
-        return JSONResponse(unrecognized.model_dump(), status_code=422)
+            return _unrecognized_response(request, photo, recognition, vocab)
 
-    # Generate before uploading (PLAN.md uploads first): if the LLM fails, no
-    # orphaned photo is left in S3.
-    word = _word_or_http_error(
-        db,
-        vocab,
-        recognition.label_en,
-        llm,
-        user.id,
-        settings,
-        now,
-        unknown=HTTPException(
-            status.HTTP_502_BAD_GATEWAY, "Recognized object is not in the vocabulary"
-        ),
+    not_in_vocabulary = HTTPException(
+        status.HTTP_502_BAD_GATEWAY, "Recognized object is not in the vocabulary"
     )
-    photo, card_id, created = _save_photo(db, storage, user.id, jpeg, recognition, word.id)
+    if normalize_label(label) in vocab:
+        # A seed word: its sentence is written here, as before, from the CSV
+        # entry. Before uploading (PLAN.md uploads first): if the LLM fails, no
+        # orphaned photo is left in S3.
+        word = _word_or_http_error(
+            db, vocab, label, llm, user.id, settings, now, unknown=not_in_vocabulary
+        )
+    else:
+        # A word Gemini proposed isn't in the CSV. It shows "sentence coming
+        # later" until the lazy sentence route (next PLAN.md item) writes one.
+        word = db.scalar(select(Word).where(Word.label_en == label))
+        if word is None:
+            raise not_in_vocabulary
+    photo, card_id, created = _save_photo(
+        db, storage, user.id, jpeg, recognition, word.id, route=route, vlm=vlm
+    )
     card = CardOut(
         card_id=card_id,
         label_en=word.label_en,
@@ -277,8 +362,10 @@ def create_card_from_photo(
         romanization=word.romanization,
         topik_level=word.topik_level,
         example=word.example,
-        confidence=recognition.confidence,
+        # SigLIP's score only describes its own guess, not Gemini's.
+        confidence=recognition.confidence if route == PhotoRoute.FAST else None,
         photo_id=photo.id,
+        unverified=word.status == WordStatus.UNVERIFIED,
     )
     return _card_response(request, response, card, created)
 
@@ -338,10 +425,9 @@ def label_photo(
         db.rollback()
         raise already_labeled
     photo.word_id = word.id
-    # Marks the label as a person's, not the model's, so evaluation can tell them
+    # Marks the label as a person's, not a model's, so evaluation can tell them
     # apart (a user pick is closer to ground truth than to a model prediction).
-    # A string prefix rather than a new column until the eval item needs more.
-    photo.model_used = f"user-picked:{photo.model_used}"[:200]
+    photo.route = PhotoRoute.USER
     card_id, created = _add_to_deck(db, user.id, word.id, photo.id)
     db.commit()
 
@@ -354,6 +440,7 @@ def label_photo(
         example=word.example,
         confidence=None,
         photo_id=photo.id,
+        unverified=word.status == WordStatus.UNVERIFIED,
     )
     return _card_response(request, response, card, created)
 

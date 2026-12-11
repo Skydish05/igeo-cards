@@ -24,7 +24,13 @@ class GeminiClient:
         )
         self.model = model
 
-    async def complete(self, messages: list[Message]) -> LLMReply:
+    async def complete(
+        self,
+        messages: list[Message],
+        *,
+        image: bytes | None = None,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMReply:
         # Gemini takes the system prompt as a config field, not as a message, and
         # calls the assistant role "model".
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
@@ -36,12 +42,24 @@ class GeminiClient:
             for m in messages
             if m["role"] != "system"
         ]
+        if image is not None:
+            # Into the first user turn, ahead of its text: on a validation retry
+            # the conversation grows, and the photo must stay with the question.
+            first_user = next(c for c in contents if c.role == "user")
+            first_user.parts.insert(0, types.Part.from_bytes(data=image, mime_type="image/jpeg"))
         config = types.GenerateContentConfig(
             system_instruction=system or None,
             # JSON mode: the model can't wrap the reply in markdown fences or prose,
             # which removes the most common reason for a validation retry.
-            # card_generator still validates the content itself.
+            # The callers still validate the content themselves.
             response_mime_type="application/json",
+            # Structured output: decoding is constrained to the schema, so a
+            # reply with a missing field or a made-up answer type can't happen.
+            response_json_schema=json_schema,
+            # Low resolution bills a photo at about 280 tokens instead of about
+            # 1120 (docs/ARCHITECTURE.md 3.1); naming an everyday object doesn't
+            # need the detail. The eval compares both. Text-only calls skip it.
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if image else None,
         )
         try:
             response = await self._client.aio.models.generate_content(

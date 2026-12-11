@@ -5,9 +5,9 @@ rank_words compares it with the words' text embeddings in Postgres. Keeping the
 vocabulary in the database means a new word only needs a row and an embedding
 (embed_words), not a model-service restart.
 
-No Gemini fallback yet (PLAN.md phase 3). Until then, a top score below
-RECOGNITION_MIN_SCORE makes the API ask the user to pick from the top guesses
-instead of making a card (see routers/cards.py).
+A top score below RECOGNITION_MIN_SCORE sends the photo and these nearest
+words to the Gemini vision fallback, or to the user's "Is it one of these?"
+picker (see routers/cards.py).
 """
 
 import logging
@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 # makes "container is down" fail fast.
 TIMEOUT = httpx2.Timeout(10.0, connect=2.0)
 
-# How many guesses the "Is it one of these?" picker shows. Phase 3 raises the
-# search to 10 when Gemini gets the nearest words as candidates.
-TOP_K = 3
+# How many nearest words Gemini gets as candidates (PLAN.md step 6). The
+# picker shows the first 3 of them (routers/cards.py, PICKER_SIZE).
+TOP_K = 10
 
 
 def sigmoid(x: float) -> float:

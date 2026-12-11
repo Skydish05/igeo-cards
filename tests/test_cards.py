@@ -13,7 +13,17 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.deps import get_llm, get_recognizer, get_storage, get_vocabulary
-from app.models import LlmCall, LlmPurpose, Photo, User, UserCard, Word
+from app.models import (
+    LlmCall,
+    LlmPurpose,
+    Photo,
+    PhotoRoute,
+    User,
+    UserCard,
+    Word,
+    WordSource,
+    WordStatus,
+)
 from app.services.cache import load_vocabulary
 from app.services.card_generator import MAX_RETRIES, LLMError, LLMReply, Message, VocabEntry
 from app.services.images import MAX_UPLOAD_BYTES
@@ -56,7 +66,8 @@ class FakeRecognizer:
 
 
 class FakeLLM:
-    """Replies with a valid sentence for whichever word it was asked about."""
+    """Replies with a valid sentence for whichever word it was asked about, and
+    to a vision request (one with an image) with `vision_replies` in turn."""
 
     model = "fake-llm"
 
@@ -64,8 +75,21 @@ class FakeLLM:
         self.calls = 0
         self.reply: str | None = None  # set to force a specific (e.g. invalid) reply
         self.error: Exception | None = None
+        # "unsure" by default: a low-score photo then gets the picker, as
+        # before the fallback existed. The last reply repeats.
+        self.vision_replies: list[str] = ['{"answer": "unsure"}']
+        self.vision_error: Exception | None = None
+        self.vision_calls: list[dict] = []
 
-    async def complete(self, messages: list[Message]) -> LLMReply:
+    async def complete(
+        self, messages: list[Message], *, image: bytes | None = None, json_schema=None
+    ) -> LLMReply:
+        if image is not None:
+            self.vision_calls.append({"messages": messages, "image": image, "schema": json_schema})
+            if self.vision_error:
+                raise self.vision_error
+            reply = self.vision_replies[min(len(self.vision_calls), len(self.vision_replies)) - 1]
+            return LLMReply(reply, input_tokens=300, output_tokens=15)
         self.calls += 1
         if self.error:
             raise self.error
@@ -141,11 +165,14 @@ def test_cache_miss_generates_the_card_and_saves_everything(
         "topik_level": 1,
         "example": "컵에 물이 있어요.",
         "confidence": 0.87,
+        "unverified": False,
     }
     assert fakes.llm.calls == 1
+    assert fakes.llm.vision_calls == []  # a confident match never asks Gemini
     card = db_session.get(UserCard, body["card_id"])
     photo = db_session.get(Photo, card.photo_id)
     assert (photo.confidence, photo.model_used, photo.latency_ms) == (0.87, "fake-siglip", 42)
+    assert photo.route == PhotoRoute.FAST
     assert photo.word_id == card.word_id
     assert photo.s3_key.startswith(f"photos/{card.user_id}/")
     assert stored_keys(fakes.s3) == [photo.s3_key]
@@ -601,8 +628,13 @@ def test_low_score_makes_no_card_and_offers_the_guesses(
             },
         ],
     }
-    # No card and no LLM call, but the photo is kept (eval data, and for the pick).
-    assert (count(db_session, UserCard), fakes.llm.calls) == (0, 0)
+    # Gemini was asked (the fake answers "unsure"), wrote no sentence, and no
+    # card was made; the photo is kept (eval data, and for the pick).
+    assert (count(db_session, UserCard), fakes.llm.calls, len(fakes.llm.vision_calls)) == (
+        0,
+        0,
+        1,
+    )
     assert (photo.word_id, photo.confidence) == (None, 0.00003)
     assert stored_keys(fakes.s3) == [photo.s3_key]
 
@@ -658,7 +690,8 @@ def test_picking_a_word_makes_the_card(
     card = db_session.get(UserCard, body["card_id"])
     assert photo.word_id == card.word_id and card.photo_id == photo_id
     # Marked as the user's label, so evaluation doesn't count it as a model prediction.
-    assert photo.model_used == "user-picked:fake-siglip"
+    # The pick is marked by the route; model_used still names SigLIP.
+    assert (photo.route, photo.model_used) == (PhotoRoute.USER, "fake-siglip")
     assert fakes.llm.calls == 1
 
 
@@ -740,3 +773,191 @@ def test_the_global_cap_holds_across_many_accounts(client: TestClient, fakes: Si
     assert 1 <= int(response.headers["Retry-After"]) <= 24 * 3600
     # Refused before any work.
     assert len(fakes.recognizer.seen) == 2
+
+
+# --- The Gemini vision fallback (low score, Gemini allowed) ---
+
+LOW = 0.00003  # below RECOGNITION_MIN_SCORE (0.001)
+KETTLE = {
+    "answer": "new",
+    "label_en": "Electric kettle",
+    "korean": "전기 주전자",
+    "romanization": "jeongi jujeonja",
+}
+
+
+def low_score_photo(fakes: SimpleNamespace, *replies: dict | str) -> None:
+    fakes.recognizer.confidence = LOW
+    if replies:
+        fakes.llm.vision_replies = [r if isinstance(r, str) else json.dumps(r) for r in replies]
+
+
+def vision_calls(db: Session) -> list[LlmCall]:
+    return list(db.scalars(select(LlmCall).where(LlmCall.purpose == LlmPurpose.VISION)))
+
+
+def test_gemini_picks_a_candidate(client: TestClient, fakes: SimpleNamespace, db_session: Session):
+    low_score_photo(fakes, {"answer": "candidate", "label_en": "ID card"})
+
+    response = upload(client, auth_headers(client))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert (body["label_en"], body["korean"], body["unverified"]) == ("id card", "신분증", False)
+    assert body["confidence"] is None  # SigLIP's score was for its own guess
+    assert body["example"] == "신분증을 보여 주세요."  # a seed word gets its sentence
+    # Gemini saw the photo and all the candidates.
+    request = fakes.llm.vision_calls[0]
+    assert request["image"] == fakes.recognizer.seen[0]
+    assert "- tire" in request["messages"][1]["content"]
+    photo = db_session.get(Photo, body["photo_id"])
+    assert (photo.route, photo.model_used, photo.confidence) == (PhotoRoute.VLM, "fake-llm", LOW)
+    [call] = vision_calls(db_session)
+    assert (call.user_id, call.ok, call.input_tokens) == (photo.user_id, True, 300)
+
+
+def test_gemini_proposes_a_new_word_saved_as_unverified(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    low_score_photo(fakes, KETTLE)
+
+    response = upload(client, auth_headers(client))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body | {"card_id": None, "photo_id": None} == {
+        "card_id": None,
+        "photo_id": None,
+        "label_en": "electric kettle",
+        "korean": "전기 주전자",
+        "romanization": "jeongi jujeonja",
+        "topik_level": None,  # set by the admin at review
+        "example": None,  # the lazy sentence route writes it (next item)
+        "confidence": None,
+        "unverified": True,
+    }
+    word = db_session.scalars(select(Word).where(Word.label_en == "electric kettle")).one()
+    assert (word.status, word.source) == (WordStatus.UNVERIFIED, WordSource.VLM)
+    assert fakes.llm.calls == 0  # no sentence call for a word outside the CSV
+
+
+def test_a_second_user_with_the_same_new_object_shares_the_word(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    low_score_photo(fakes, KETTLE)
+    upload(client, auth_headers(client, "first@example.com"))
+    # A different Korean word this time: the existing row wins (rule 1).
+    fakes.llm.vision_replies = [json.dumps(KETTLE | {"korean": "주전자"})]
+
+    body = upload(client, auth_headers(client, "second@example.com")).json()
+
+    assert body["korean"] == "전기 주전자"
+    assert count(db_session, Word) == 1
+    assert count(db_session, UserCard) == 2
+
+
+def test_a_new_answer_naming_a_seed_word_uses_the_seed_word(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    # "Cup" isn't in this photo's candidates, but it is in the vocabulary.
+    fakes.recognizer.label = "tire"
+    low_score_photo(fakes, {**KETTLE, "label_en": "Cup", "korean": "머그"})
+
+    body = upload(client, auth_headers(client)).json()
+
+    assert (body["label_en"], body["korean"], body["unverified"]) == ("cup", "컵", False)
+    assert body["example"] == "컵에 물이 있어요."
+
+
+def test_a_rejected_label_gets_the_picker(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    db_session.add(
+        Word(
+            label_en="blurry photo",
+            korean="흐림",
+            romanization="heurim",
+            source=WordSource.VLM,
+            status=WordStatus.REJECTED,
+        )
+    )
+    db_session.flush()
+    low_score_photo(fakes, {**KETTLE, "label_en": "blurry photo"})
+
+    response = upload(client, auth_headers(client))
+
+    assert response.status_code == 422
+    assert count(db_session, UserCard) == 0
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["error", "invalid"],
+)
+def test_a_gemini_failure_falls_back_to_the_picker(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session, failure: str
+):
+    low_score_photo(fakes)
+    if failure == "error":
+        fakes.llm.vision_error = LLMError("timeout")
+    else:
+        fakes.llm.vision_replies = ['{"answer": "candidate", "label_en": "mug"}']
+
+    response = upload(client, auth_headers(client))
+
+    # The picker, not a 502: a Gemini problem doesn't fail the upload.
+    assert response.status_code == 422
+    photo = db_session.get(Photo, response.json()["photo_id"])
+    # No word yet, and SigLIP's model id: Gemini didn't name anything.
+    assert (photo.route, photo.model_used) == (None, "fake-siglip")
+    calls = vision_calls(db_session)
+    # Every billed attempt is recorded, failures included.
+    expected = [False] if failure == "error" else [True] * (MAX_RETRIES + 1)
+    assert [c.ok for c in calls] == expected
+
+
+def test_the_users_fallback_limit_skips_gemini(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    limited = get_settings().model_copy(update={"user_daily_fallbacks": 1})
+    client.app.dependency_overrides[get_settings] = lambda: limited
+    low_score_photo(fakes, KETTLE)
+    headers = auth_headers(client)
+    assert upload(client, headers).status_code == 201  # uses the one fallback
+
+    response = upload(client, headers)
+
+    assert response.status_code == 422  # straight to the picker
+    assert len(fakes.llm.vision_calls) == 1
+    # Another user still has theirs.
+    assert upload(client, auth_headers(client, "other@example.com")).status_code == 201
+
+
+def test_the_kill_switch_skips_gemini(client: TestClient, fakes: SimpleNamespace):
+    off = get_settings().model_copy(update={"gemini_enabled": False})
+    client.app.dependency_overrides[get_settings] = lambda: off
+    low_score_photo(fakes, KETTLE)
+
+    assert upload(client, auth_headers(client)).status_code == 422
+    assert fakes.llm.vision_calls == []
+
+
+def test_the_picker_offers_three_of_the_ten_candidates(client: TestClient, fakes: SimpleNamespace):
+    low_score_photo(fakes)
+    fakes.recognizer.others = tuple(("cup", 0.00001) for _ in range(9))
+
+    response = upload(client, auth_headers(client))
+
+    assert len(response.json()["candidates"]) == 3
+
+
+def test_htmx_card_shows_the_unverified_badge_and_no_level(
+    client: TestClient, fakes: SimpleNamespace
+):
+    low_score_photo(fakes, KETTLE)
+
+    response = upload(client, auth_headers(client) | {"HX-Request": "true"})
+
+    assert response.status_code == 201
+    assert "Unverified" in response.text
+    assert "TOPIK" not in response.text

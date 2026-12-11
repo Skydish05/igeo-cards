@@ -5,11 +5,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import anyio.from_thread
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import LlmPurpose, Word, WordSource
+from app.models import LlmPurpose, Word, WordSource, WordStatus
 from app.services.card_generator import LLMClient, VocabEntry, generate_card
 from app.services.llm_calls import RecordingClient, save_calls
 
@@ -138,3 +138,36 @@ def _upsert_word(db: Session, entry: VocabEntry, example: str | None) -> Word:
     )
     # populate_existing refreshes a stale Word already loaded in this session.
     return db.scalars(stmt, execution_options={"populate_existing": True}).one()
+
+
+def find_or_create_proposed_word(
+    db: Session, label_en: str, korean: str, romanization: str
+) -> Word | None:
+    """The word for a Gemini "new object" answer: an existing row with that label
+    (any status, so two users photographing the same new thing share one row),
+    or a new unverified one. None when the label was rejected at review.
+
+    Never changes an existing row (rule 1): a proposal for a known label just
+    uses that word, whatever Korean Gemini suggested this time.
+    """
+    key = normalize_label(label_en)
+    # lower() on both sides: seed labels keep the CSV's spelling ("ID card").
+    by_label = select(Word).where(func.lower(Word.label_en) == key)
+    word = db.scalar(by_label)
+    if word is None:
+        # DO NOTHING, then read: when two requests insert the same new label at
+        # once, the second one's insert is skipped and it reads the first's row.
+        db.execute(
+            insert(Word)
+            .values(
+                label_en=key,
+                korean=korean,
+                romanization=romanization,
+                topik_level=None,  # set by the admin at review
+                source=WordSource.VLM,
+                status=WordStatus.UNVERIFIED,
+            )
+            .on_conflict_do_nothing(index_elements=[Word.label_en])
+        )
+        word = db.scalars(by_label).one()
+    return None if word.status == WordStatus.REJECTED else word

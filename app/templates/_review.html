@@ -6,7 +6,8 @@
 <article class="card bg-base-100 shadow">
   <div class="card-body gap-3">
     <div class="flex justify-between text-xs opacity-60">
-      <span>Box {{ card.box }}</span><span>TOPIK {{ card.topik_level }}</span>
+      <span>Box {{ card.box }}</span>
+      <span>{% if card.unverified %}Unverified{% if card.topik_level %} · {% endif %}{% endif %}{% if card.topik_level %}TOPIK {{ card.topik_level }}{% endif %}</span>
     </div>
     {# Front: the English word, so the learner practises recalling the Korean. #}
     <p class="text-center opacity-70">What's the Korean for</p>

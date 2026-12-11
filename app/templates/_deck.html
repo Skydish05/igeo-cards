@@ -27,7 +27,10 @@
           Box {{ card.box }} · {{ card.next_review_at | due_label(now) }}
         </span>
       </div>
-      <p class="text-sm opacity-70">{{ card.romanization }} · {{ card.label_en }} · TOPIK {{ card.topik_level }}</p>
+      <p class="text-sm opacity-70">
+        {{ card.romanization }} · {{ card.label_en }}{% if card.topik_level %} · TOPIK {{ card.topik_level }}{% endif %}
+        {% if card.unverified %}<span class="badge badge-warning badge-sm" title="Suggested by AI, not yet checked by a person">Unverified</span>{% endif %}
+      </p>
       {% if card.example %}
       <div class="flex items-start gap-1">
         <p class="grow-0" lang="ko">{{ card.example }}</p>

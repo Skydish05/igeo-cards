@@ -8,6 +8,8 @@ from app.models import LlmCall, LlmPurpose, Photo, User
 from app.services.limits import (
     DAY_ZONE,
     day_start,
+    fallback_allowed,
+    fallbacks_today,
     gemini_available,
     gemini_calls_today,
     seconds_until_reset,
@@ -82,10 +84,17 @@ def test_upload_limit_uses_the_setting_unless_the_user_has_an_override(db_sessio
     assert upload_limit(make_user(db_session, "paused@example.com", daily_quota=0), settings) == 0
 
 
-def add_llm_call(db: Session, created_at: datetime, ok: bool = True) -> None:
+def add_llm_call(
+    db: Session,
+    created_at: datetime,
+    ok: bool = True,
+    purpose: LlmPurpose = LlmPurpose.SENTENCE,
+    user: User | None = None,
+) -> None:
     db.add(
         LlmCall(
-            purpose=LlmPurpose.SENTENCE,
+            user_id=user.id if user else None,
+            purpose=purpose,
             model="gemini-test",
             latency_ms=500,
             ok=ok,
@@ -123,3 +132,46 @@ def test_gemini_available(
     )
 
     assert gemini_available(db_session, settings, JUST_BEFORE_MIDNIGHT) is available
+
+
+def test_fallbacks_today_counts_only_this_users_vision_calls(db_session: Session):
+    me, other = make_user(db_session), make_user(db_session, "other@example.com")
+    vision = LlmPurpose.VISION
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT - timedelta(days=1), purpose=vision, user=me)
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, purpose=vision, user=me)
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, ok=False, purpose=vision, user=me)
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, purpose=LlmPurpose.SENTENCE, user=me)
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, purpose=vision, user=other)
+
+    # Today's two vision calls, the failed one included (it may be billed).
+    assert fallbacks_today(db_session, me.id, JUST_BEFORE_MIDNIGHT) == 2
+    assert fallbacks_today(db_session, me.id, JUST_AFTER_MIDNIGHT) == 0
+
+
+@pytest.mark.parametrize(
+    ("enabled", "mine_today", "limit", "allowed"),
+    [
+        (True, 1, 2, True),
+        (True, 2, 2, False),  # the user's own limit
+        (False, 0, 2, False),  # the kill switch still applies
+    ],
+)
+def test_fallback_allowed(
+    db_session: Session, enabled: bool, mine_today: int, limit: int, allowed: bool
+):
+    me = make_user(db_session)
+    for _ in range(mine_today):
+        add_llm_call(db_session, JUST_BEFORE_MIDNIGHT, purpose=LlmPurpose.VISION, user=me)
+    settings = get_settings().model_copy(
+        update={"gemini_enabled": enabled, "user_daily_fallbacks": limit}
+    )
+
+    assert fallback_allowed(db_session, settings, me.id, JUST_BEFORE_MIDNIGHT) is allowed
+
+
+def test_the_global_cap_stops_the_fallback_before_the_users_limit(db_session: Session):
+    me = make_user(db_session)
+    add_llm_call(db_session, JUST_BEFORE_MIDNIGHT)  # someone else's sentence
+    settings = get_settings().model_copy(update={"gemini_daily_cap": 1, "user_daily_fallbacks": 10})
+
+    assert fallback_allowed(db_session, settings, me.id, JUST_BEFORE_MIDNIGHT) is False

@@ -2,6 +2,7 @@
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -31,10 +32,22 @@ class RecordingClient:
         self.model = inner.model
         self.calls: list[CallRecord] = []
 
-    async def complete(self, messages: list[Message]) -> LLMReply:
+    async def complete(
+        self,
+        messages: list[Message],
+        *,
+        image: bytes | None = None,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMReply:
+        # Passed on only when set, so a text-only inner client needn't accept them.
+        extra: dict[str, Any] = {}
+        if image is not None:
+            extra["image"] = image
+        if json_schema is not None:
+            extra["json_schema"] = json_schema
         start = time.perf_counter()
         try:
-            reply = await self._inner.complete(messages)
+            reply = await self._inner.complete(messages, **extra)
         except LLMError:
             # A failed request may still have been billed (a timeout after the
             # model started), and failures are what the reliability numbers need.

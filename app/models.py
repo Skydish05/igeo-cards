@@ -79,6 +79,14 @@ class LlmPurpose(enum.StrEnum):
     VISION = "vision"  # the Gemini fallback naming the object in a photo (phase 3)
 
 
+class PhotoRoute(enum.StrEnum):
+    """How a photo's word was chosen. The fallback rate is then one GROUP BY."""
+
+    FAST = "fast"  # SigLIP's top score cleared RECOGNITION_MIN_SCORE
+    VLM = "vlm"  # the Gemini vision fallback named it
+    USER = "user"  # the user picked it after "Is it one of these?"
+
+
 class FeedbackReason(enum.StrEnum):
     WRONG_OBJECT = "wrong_object"
     WRONG_KOREAN = "wrong_korean"
@@ -162,6 +170,9 @@ class Photo(Base):
     # so eval can tell model versions apart.
     model_used: Mapped[str] = mapped_column(String(200))
     latency_ms: Mapped[int]
+    # NULL while no word is chosen (the picker is waiting), and for photos from
+    # before this column: their path can't be told apart after the fact.
+    route: Mapped[PhotoRoute | None] = mapped_column(str_enum(PhotoRoute, "photo_route"))
     created_at: Mapped[datetime] = created_at_column()
 
     word: Mapped["Word | None"] = relationship()

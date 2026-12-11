@@ -50,18 +50,23 @@ class CardOut(BaseModel):
     label_en: str
     korean: str
     romanization: str
-    topik_level: int
+    # None for a word Gemini proposed: the admin sets the level at review.
+    topik_level: int | None
     # None when Gemini is switched off or today's cap is used up; the page shows
     # "coming later" and the next photo of the word after that writes it.
     example: str | None
     # The model's raw score for this label. Returned for clients and debugging but
     # not shown on the page: SigLIP scores are independent probabilities, so a
     # correct guess can score 0.01 and would read as "1% sure". None when the user
-    # picked the word after "Couldn't recognize this": no model score applies.
+    # picked the word after "Couldn't recognize this", or Gemini named it: no
+    # SigLIP score applies to that word.
     confidence: float | None
     # The photo this card was made from, so "this is wrong" can point at the
     # exact photo and guess (the evaluation dataset), not just the word.
     photo_id: int
+    # A word Gemini proposed that no admin has reviewed yet (rule 1): shown with
+    # a badge, since its Korean hasn't been checked by a person.
+    unverified: bool = False
 
 
 class DeckCard(BaseModel):
@@ -71,10 +76,11 @@ class DeckCard(BaseModel):
     label_en: str
     korean: str
     romanization: str
-    topik_level: int
+    topik_level: int | None
     # Nullable like words.example: a vocabulary fix voids the sentence until it
     # is regenerated, and the card should still be listed meanwhile.
     example: str | None
+    unverified: bool = False
     box: int
     next_review_at: datetime
     created_at: datetime

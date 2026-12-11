@@ -54,6 +54,7 @@ def test_deck_lists_only_my_cards_newest_first(client: TestClient, db_session: S
         "romanization": "banana-rom",
         "topik_level": 1,
         "example": None,
+        "unverified": False,
         "box": 1,
         "next_review_at": None,
         "created_at": None,

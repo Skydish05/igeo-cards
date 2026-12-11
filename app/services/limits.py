@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import LlmCall, Photo, User
+from app.models import LlmCall, LlmPurpose, Photo, User
 
 # The testers are in Korea, so a "day" ends at midnight Seoul time for everyone.
 # Korea has no daylight saving time, so every day is exactly 24 hours long.
@@ -60,6 +60,28 @@ def gemini_calls_today(db: Session, now: datetime) -> int:
     # Every request counts, failed and retried ones too: each can be billed.
     return db.scalar(
         select(func.count()).select_from(LlmCall).where(LlmCall.created_at >= day_start(now))
+    )
+
+
+def fallbacks_today(db: Session, user_id: int, now: datetime) -> int:
+    """The user's Gemini vision requests today, failed ones and retries included."""
+    return db.scalar(
+        select(func.count())
+        .select_from(LlmCall)
+        .where(
+            LlmCall.user_id == user_id,
+            LlmCall.purpose == LlmPurpose.VISION,
+            LlmCall.created_at >= day_start(now),
+        )
+    )
+
+
+def fallback_allowed(db: Session, settings: Settings, user_id: int, now: datetime) -> bool:
+    """Whether a low-confidence photo may go to Gemini: the global cap and kill
+    switch first, then the user's own daily fallback limit."""
+    return (
+        gemini_available(db, settings, now)
+        and fallbacks_today(db, user_id, now) < settings.user_daily_fallbacks
     )
 
 

@@ -237,7 +237,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 3: Gemini fallback and a growing vocabulary**
 
-- [ ] Gemini vision fallback with candidates, the three answer types, and unverified words; the per-user daily fallback limit (`USER_DAILY_FALLBACKS`) comes with it
+- [x] Gemini vision fallback with candidates, the three answer types, and unverified words; the per-user daily fallback limit (`USER_DAILY_FALLBACKS`) comes with it
 - [ ] Lazy sentence loading (`GET /words/{id}/sentence` with an advisory lock) and the `example_en` translation, hidden until tapped
 - [ ] Gemini circuit breaker, and falling back to Gemini when the model service is down
 - [ ] Admin role and the review queue (approve / edit / merge / reject), then `embed_words`

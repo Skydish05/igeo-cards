@@ -9,7 +9,7 @@ nothing the LLM returns can change them.
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -53,7 +53,17 @@ class LLMClient(Protocol):
     # The model name, recorded with every call in llm_calls.
     model: str
 
-    async def complete(self, messages: list[Message]) -> LLMReply: ...
+    async def complete(
+        self,
+        messages: list[Message],
+        *,
+        image: bytes | None = None,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMReply:
+        """`image` (a JPEG) goes with the last user message, for the vision
+        fallback. `json_schema` asks the provider to constrain the reply to it;
+        the caller still validates the reply itself."""
+        ...
 
 
 class LLMError(Exception):
