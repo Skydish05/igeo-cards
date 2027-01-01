@@ -100,7 +100,9 @@ Design points:
 
 ### 3.4 Review
 
-As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front is the user's thumbnail, served through a presigned S3 URL that expires after a few minutes.
+As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the English word.
+
+Planned (phase 3b): the front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The photo is the 800 px thumbnail, served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
 
 ### 3.5 Deploy and rollback
 
@@ -110,6 +112,16 @@ As built: `GET /review/next` picks the earliest due card using the index on `(us
    The deploy is CI's last job (`needs` every check, pushes to `main` only), not a separate `workflow_run` workflow: `workflow_run` runs with the default branch's context even when the CI run came from a fork's pull request, which would bring untrusted code next to the deploy role. Deploys never cancel each other halfway (one `deploy` concurrency group), and CI only cancels superseded runs on pull requests.
 4. **Rollback:** run the Deploy workflow by hand (`workflow_dispatch`) with an older SHA on `main`; its images are still in ECR, so nothing is rebuilt. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
 
+### 3.6 Daily hunt, streak and listening round
+
+Planned (phase 3b). These give people a reason to open the app again. None of them adds a service or a Gemini call of its own.
+
+- **Daily hunt.** Three words per KST day, the same for everyone, drawn from verified words marked `hunt_ok`. The first request of the day stores them in `daily_hunt_words`. The draw is seeded by the date, so two first requests at once pick the same three words and `ON CONFLICT DO NOTHING` keeps one set.
+- **A word is found** when the user has a photo from today with that `word_id`. That's a query on `photos`, so nothing extra is stored. A word chosen in the picker counts too: with no leaderboard there is nothing to win by cheating, and refusing a real umbrella that SigLIP missed would only annoy people. Hunt photos count toward the normal upload and fallback limits.
+- **`hunt_ok` is picked by hand.** The vocabulary includes ID cards, passports, credit cards and medicine, and the app must never ask anyone to photograph those.
+- **Streak.** A day counts when the user made a card or answered a review or a listening question. It's computed from `photos` and `reviews`, not kept in a counter: a counter needs a nightly reset job and can drift from the data. `reviews` points at the word, not the card, so deleting a card doesn't erase past days.
+- **Listening round.** The phone reads a word aloud (browser speech, as on the cards) and the user picks one of four of their own photos. It needs at least four cards with photos and a Korean voice on the device; otherwise it isn't offered. Answers are stored as `reviews.kind = listen` but never move the Leitner box: a guess is right one time in four, and recognizing a word is easier than recalling it.
+
 ## 4. Data and storage
 
 | Store | What | Retention | Notes |
@@ -117,9 +129,11 @@ As built: `GET /review/next` picks the earliest due card using the index on `(us
 | Postgres `users`, `user_cards`, `feedback` | Accounts and learning state | Until the user deletes the account | `ON DELETE CASCADE` from users |
 | Postgres `words` | Shared vocabulary and sentences | Permanent | `embedding vector(768)`, `status`, `source` |
 | Postgres `photos` | One row per upload: route (fast / vlm / user), score, latency, S3 keys | Row kept for evaluation; the original image expires | |
+| Postgres `reviews` | One row per review or listening answer (planned, phase 3b) | Until the user deletes the account | Source of the streak and "reviews per active user" |
+| Postgres `daily_hunt_words` | Three words per day, shared by everyone (planned, phase 3b) | Permanent (small) | |
 | Postgres `llm_calls` | Every Gemini call: purpose, model, tokens, latency, ok | Permanent (small) | Source of cost metrics and the global cap |
 | S3 `photos/{user_id}/` | Original, 1024 px | 30 days (lifecycle rule) | Kept for "this is wrong" reports and the eval |
-| S3 `thumbs/{user_id}/` | ~320 px thumbnail | While a card uses it | Deleted with the card or the account |
+| S3 `thumbs/{user_id}/` | 800 px thumbnail (planned, phase 3b) | While a card uses it | Deleted with the card or the account. 800 px, not 320: the card and review screens show it at full phone width, and one size for every screen keeps the code simple. The cost is a heavier deck page, so the grid loads photos lazily |
 | S3 `backups/` | Nightly `pg_dump` | 14 days (lifecycle rule) | Encrypted at rest (SSE-S3) |
 
 The bucket has Block Public Access on. Nothing is served from S3 directly except through short-lived presigned URLs.
@@ -189,6 +203,7 @@ Details:
 | Secret leak | gitleaks, Google/AWS alerts | | Rotate in SSM Parameter Store and redeploy; the Gemini key only works for the Gemini API |
 | Hugging Face Hub down at startup | Model service never becomes healthy | Fast path down | Weights cached in a volume; the model revision is pinned to a commit hash so a redeploy can't pull different weights |
 | iPhone HEIC photos | Errors from the upload test | "Unsupported file" | Browsers usually convert to JPEG when a file input asks for images, and the client-side downscale re-encodes to JPEG anyway. Test on a real iPhone; add `pillow-heif` only if needed. |
+| A card's photo is missing (upload failed, or the original expired before a thumbnail was made) | Cards with no `thumb_key` | The word without a photo; review asks with the English word | Every screen handles a card without a photo. The phase 3b backfill must run before the first originals expire on Jan 10, 2027 |
 | Review queue never reviewed | Dashboard shows the queue size | Badges stay | Part of the weekly routine; the dashboard number makes it visible |
 | Clock and timezone bugs in limits | Tests | Limits reset at the wrong time | All timestamps are `timestamptz`; the KST day boundary is computed in one function with tests |
 
@@ -269,6 +284,7 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 | Background work | Lazy loading + an idempotent one-off job | Celery/Redis or SQS: no work yet that needs a queue. Added at stage 2. |
 | Sessions | JWT in an HttpOnly cookie | Server-side sessions (a lookup per request, a sessions table). JWT in `localStorage` (readable by any XSS). |
 | Frontend | Jinja2 + HTMX + DaisyUI | React (a second codebase; this is a backend portfolio) |
+| Streak | Computed from dated rows | A counter on `users` (needs a daily reset job, and can drift from what the user really did) |
 | LLM integration | `google-genai` SDK + Pydantic + our own retries | LangChain (a layer to explain away, for two simple calls) |
 
 ## 11. Known limitations
@@ -279,6 +295,7 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 - Unverified words can be wrong until reviewed; the badge says so.
 - The fast path only knows reviewed words; everything else depends on Gemini and its limits.
 - Romanization from Gemini is reviewed by hand, not computed.
+- The daily hunt and the streak use Korean time for everyone, like the limits.
 
 ## 12. Open questions
 

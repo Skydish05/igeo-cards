@@ -1,6 +1,6 @@
 # Igeo Cards: Build Plan
 
-Dec 9, 2026 · @Pavel · replaces the Oct 27 14-day plan
+Dec 9, 2026 · @Pavel · replaces the Oct 27 14-day plan · redesign (phase 3b) added Jan 1, 2027
 
 The design details (limits, security, failure modes, costs, scaling) are in [`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the plan and the checklist.
 
@@ -15,6 +15,7 @@ The design details (limits, security, failure modes, costs, scaling) are in [`AR
 - Photo to card, with a fast path (SigLIP 2 + pgvector) and a Gemini vision fallback for objects the fast path doesn't know
 - A vocabulary that grows from real use: new words proposed by Gemini, reviewed by an admin, then learned by the fast path
 - Email/password and Google sign-in, personal decks, Leitner review, "this is wrong" feedback
+- A photo-first design, and reasons to come back: a daily hunt (three things to find), a streak, and a listening round
 - Per-user daily limits and a global daily Gemini cap
 - Admin pages: word review queue and a usage dashboard
 - Installable PWA, privacy notice, account deletion
@@ -26,11 +27,12 @@ The design details (limits, security, failure modes, costs, scaling) are in [`AR
 - Redis, Celery or any job queue; Kubernetes/ECS; RDS; React; LangChain
 - A native mobile app; a full SM-2 spaced-repetition algorithm; custom-trained models
 - Payments, subscriptions, marketing
+- Leaderboards, friends, chat (until testers ask for them)
 - Load testing (add later only if there's time)
 
 **Assumptions**
 
-- About 3-4 hours per day; no fixed calendar dates this time, phases are done in order
+- About 3-4 hours per day; no fixed calendar dates this time, phases are done in order. One exception: phase 3b (the redesign) comes before the rest of phase 3, while nobody is testing yet
 - One EC2 instance is enough for the testers; its size is decided by measurement in phase 1
 
 ## What's already built
@@ -78,7 +80,7 @@ flowchart LR
 **`POST /cards/from-photo`, step by step**
 
 1. The browser downscales the photo to 1024 px before uploading (fast on mobile data). The server still checks the file type (JPEG/PNG/WebP) and size (5 MB cap), re-encodes it, and checks the user's daily upload limit (429 when it's used up).
-2. Store the original and a small thumbnail in S3.
+2. Store the original and a thumbnail (800 px on the long side, because the card and review screens show the photo at full phone width) in S3.
 3. The model service returns the normalized image embedding plus SigLIP's logit scale and bias.
 4. pgvector returns the 10 nearest **verified** words. The API turns cosine similarity into the same sigmoid score `/classify` gives today (`sigmoid(scale * cos + bias)`), so the threshold keeps its meaning.
 5. **Fast path:** if the top score is at or above `RECOGNITION_MIN_SCORE`, use that word. No LLM call for recognition.
@@ -114,16 +116,19 @@ Every Gemini call is written to `llm_calls` (model, tokens, latency, success), s
 
 ## Data model changes
 
-The five existing tables stay. One table is added.
+The five existing tables stay. Three tables are added.
 
 | Table | Change | Why |
 | --- | --- | --- |
 | words | + `embedding vector(768)` (SigLIP 2 base's size; confirm from the model config), + `embedding_model` | Fast-path recognition in pgvector; re-embed after a model change |
 | words | + `status` (verified / unverified / rejected); `source` values become `seed` / `vlm` | New words from Gemini are kept apart until reviewed |
 | words | + `example_en`; `topik_level` becomes nullable | Translation; Gemini-proposed words get a level at review |
+| words | + `hunt_ok` (from a new `hunt` column in `labels_ko.csv`) | Only hand-picked words go in the daily hunt: easy to find, no near-synonyms (cup / mug), and never documents such as an ID card or passport |
 | users | `password_hash` nullable, + `google_sub` (unique), + `is_admin` | Google sign-in; admin pages |
-| photos | + `thumb_key`, + `route` (fast / vlm / user) | Thumbnail on the review card; fallback rate becomes a simple query |
+| photos | + `thumb_key`, + `route` (fast / vlm / user) | The photo on the card, in the deck and in review; fallback rate becomes a simple query |
 | llm_calls (new) | id, user_id, purpose (vision / sentence), model, input_tokens, output_tokens, latency_ms, ok, created_at | Cost per card, latency, the global daily cap |
+| daily_hunt_words (new) | day, word_id (primary key: both) | Today's three words, the same for everyone. Stored, so a vocabulary change can't swap them halfway through the day |
+| reviews (new) | id, user_id, word_id, kind (recall / listen), correct, created_at | One row per answer. `user_cards` only keeps totals, and the streak and "reviews per active user" need dates |
 
 The Postgres image becomes `pgvector/pgvector:pg17` (same major version, plus the extension). With a vocabulary of a few thousand words an exact scan is fast enough; add an HNSW index only when `EXPLAIN ANALYZE` shows the need.
 
@@ -136,6 +141,9 @@ Only changes are listed; the existing routes stay.
 | POST | /cards/from-photo | yes | pgvector fast path + Gemini fallback; 429 on the daily limit |
 | POST | /photos/{id}/label | yes | Stays: used from "This is wrong" and when Gemini can't tell |
 | GET | /words/{id}/sentence | yes | New: returns the example sentence, generating it once if missing |
+| GET | /today | yes | New: today's hunt and what's found, cards due, the streak and this week |
+| POST | /review/{card_id} | yes | Also writes a `reviews` row |
+| GET, POST | /practice/listen | yes | New: a listening question (one word, four of the user's photos) and its answer |
 | GET | /auth/google/login, /auth/google/callback | no | New: Google sign-in (OIDC via Authlib) |
 | POST | /auth/logout | yes | New: clears the session cookie |
 | DELETE | /me | yes | New: deletes the account, its rows and its S3 objects |
@@ -146,7 +154,16 @@ Only changes are listed; the existing routes stay.
 
 **Session decision:** the web UI moves from a JWT in `localStorage` to the same JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Page scripts can't read it, which protects it from XSS, and the Google callback (a redirect) can set it. The JSON API still accepts `Authorization: Bearer` for `/docs` and tests.
 
-**Pages:** the review card front shows the user's thumbnail ("what is this?"), with the word on the back. The app gets a web manifest and a service worker that caches only static files, never API responses, so it can be installed on a phone's home screen.
+**Pages:** the user's photo is the card, and the Korean word is a yellow label stuck onto it. A bottom menu has Today, My cards and Review, plus a Photo button that is always within reach.
+
+- **Today** (home): three things to find, cards due, this week's streak
+- **New card:** the photo fills the top and the word label drops onto it
+- **My cards:** a photo grid, with five squares for the Leitner box
+- **Review:** the photo and "이거 뭐예요?", with the word on the back. A card without a photo asks with the English word, as today
+- **Listening round:** plays a word; the user taps the matching photo
+- **Welcome:** what the app does, and sign-in
+
+The app gets a web manifest and a service worker that caches only static files, never API responses, so it can be installed on a phone's home screen.
 
 ## Infrastructure and deployment
 
@@ -207,7 +224,8 @@ Only changes are listed; the existing routes stay.
 - cache hit rate (cards served from an existing sentence vs newly generated)
 - Gemini cost per day and per card
 - "this is wrong" reports per 100 cards
-- reviews per active user
+- reviews per active user (from `reviews`)
+- share of active users who find at least one hunt word per week
 
 ## Checklist
 
@@ -235,7 +253,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [x] `deploy.yml` with the `/health` smoke test
 - [x] Test the camera upload from your phone over HTTPS
 
-**Phase 3: Gemini fallback and a growing vocabulary**
+**Phase 3: Gemini fallback and a growing vocabulary** (the open items come after phase 3b, before any tester is invited)
 
 - [x] Gemini vision fallback with candidates, the three answer types, and unverified words; the per-user daily fallback limit (`USER_DAILY_FALLBACKS`) comes with it
 - [x] Lazy sentence loading (`GET /words/{id}/sentence` with an advisory lock) and the `example_en` translation, hidden until tapped
@@ -243,10 +261,20 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [ ] Admin role and the review queue (approve / edit / merge / reject), then `embed_words`
 - [ ] The picker only appears from "This is wrong" and when Gemini can't tell
 
+**Phase 3b: redesign and reasons to come back** (next)
+
+Six screens are mocked up: Today, New card, My cards, Review, Listening round, Welcome. The camera, the picker, the "Unverified" badge, and empty and error states get designed in the item that touches them.
+
+- [ ] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, plus a one-off backfill for photos already in S3. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
+- [ ] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now)
+- [ ] The photo on the new card, in the deck grid and on the review card, through presigned URLs
+- [ ] Daily hunt: `hunt` column in `labels_ko.csv`, `daily_hunt_words`, and the Today screen
+- [ ] Review history (`reviews`) and the streak
+- [ ] Listening round
+
 **Phase 4: ready for testers**
 
 - [ ] Google sign-in and the session cookie
-- [ ] Thumbnails and the photo on the review card; the 30-day lifecycle on originals
 - [ ] `DELETE /me` (account deletion)
 - [ ] PWA: manifest, icons, service worker for static files
 - [ ] Downscale photos in the browser before upload; test on a real iPhone and Android phone
@@ -267,7 +295,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 - [ ] Invite 10-20 testers and collect feedback
 - [ ] After a few weeks, run the usage report and put the real numbers on your CV and LinkedIn
 
-**If you fall behind, cut in this order:** ONNX stretch, LLM judge, PWA, `/admin/stats` page (keep the report script), Sentry. Don't cut the deployment, the tests, the limits, the Gemini fallback or the evaluation.
+**If you fall behind, cut in this order:** ONNX stretch, LLM judge, the listening round, PWA, `/admin/stats` page (keep the report script), Sentry. Don't cut the deployment, the tests, the limits, the Gemini fallback or the evaluation.
 
 ## README, CV bullets and risks
 
@@ -300,4 +328,4 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 | Google sign-in blocked for testers | In the consent screen's "Testing" mode only listed test users can sign in; check Google's current rules and publish it with basic scopes only (openid, email, profile). Email/password keeps working. |
 | AWS cost surprise | Budget alert, one small instance, Terraform makes teardown one command |
 | Privacy concerns with photos | Retention rules, a visible notice, account deletion, billing-enabled Gemini key, no photos in the repo |
-| Scope creep | Follow the cut order; finish a phase before starting the next |
+| Scope creep | Follow the cut order; finish a phase before starting the next. Phase 3b is the one exception, and its list is closed: new ideas wait for tester feedback |
