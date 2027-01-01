@@ -1,4 +1,4 @@
-"""Validate an uploaded photo and turn it into the one JPEG we store and classify."""
+"""Validate an uploaded photo and turn it into the JPEGs we store and classify."""
 
 import io
 
@@ -6,6 +6,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_SIDE = 1024
+# The card and review screens show the photo at full phone width, where a 320 px
+# copy is visibly blurry. One size for every screen, so there is one file to
+# create, store and delete per card.
+THUMB_SIDE = 800
 # MPO is how Pillow identifies many iPhone and Android JPEGs (a JPEG with extra
 # embedded frames); rejecting it would reject ordinary phone photos.
 ALLOWED_FORMATS = {"JPEG", "MPO", "PNG", "WEBP"}
@@ -41,4 +45,17 @@ def prepare_upload(data: bytes) -> bytes:
     upright.thumbnail((MAX_SIDE, MAX_SIDE))  # keeps aspect ratio, never upscales
     out = io.BytesIO()
     upright.save(out, format="JPEG", quality=85)
+    return out.getvalue()
+
+
+def make_thumbnail(jpeg: bytes) -> bytes:
+    """A smaller copy of a photo that prepare_upload already cleaned."""
+    try:
+        with Image.open(io.BytesIO(jpeg)) as image:
+            thumb = image.convert("RGB")
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ImageError("File is not a readable image") from exc
+    thumb.thumbnail((THUMB_SIDE, THUMB_SIDE))
+    out = io.BytesIO()
+    thumb.save(out, format="JPEG", quality=80)
     return out.getvalue()

@@ -7,7 +7,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 
 class StorageError(Exception):
-    """S3 rejected or didn't answer the upload. Maps to a 502."""
+    """S3 rejected or didn't answer a request. Maps to a 502 on an upload."""
 
 
 class PhotoStorage:
@@ -20,16 +20,40 @@ class PhotoStorage:
         # PIPA requests) a single prefix delete. The random name never reveals the
         # original filename and can't collide.
         key = f"photos/{user_id}/{uuid.uuid4().hex}.jpg"
+        self._put(key, jpeg)
+        return key
+
+    def put_thumbnail(self, photo_key: str, jpeg: bytes) -> str:
+        # Outside photos/, which a lifecycle rule empties after 30 days. The name
+        # is the original's, so making a thumbnail twice overwrites one object
+        # instead of leaving an orphan that nothing would ever delete.
+        key = f"thumbs/{photo_key.removeprefix('photos/')}"
+        self._put(key, jpeg)
+        return key
+
+    def _put(self, key: str, jpeg: bytes) -> None:
         try:
             self._s3.put_object(Bucket=self.bucket, Key=key, Body=jpeg, ContentType="image/jpeg")
         except (BotoCoreError, ClientError) as exc:
             raise StorageError(f"S3 upload failed: {exc}") from exc
-        return key
 
-    def delete(self, key: str) -> None:
-        # Best effort: called while another error is already being handled, and a
-        # leftover object is removed by the bucket's lifecycle rule anyway.
+    def get(self, key: str) -> bytes | None:
+        """The object's bytes, or None if it isn't there (an expired original)."""
+        try:
+            return self._s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except self._s3.exceptions.NoSuchKey:
+            return None
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageError(f"S3 download failed: {exc}") from exc
+
+    def delete(self, key: str) -> bool:
+        """Best effort; False if S3 didn't delete it.
+
+        A leftover original goes with the bucket's lifecycle rule anyway. A
+        leftover thumbnail has no such rule, so its caller must check the result.
+        """
         try:
             self._s3.delete_object(Bucket=self.bucket, Key=key)
         except (BotoCoreError, ClientError):
-            pass
+            return False
+        return True

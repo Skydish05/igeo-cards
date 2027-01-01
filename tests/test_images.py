@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from app.services import images
-from app.services.images import ImageError, prepare_upload
+from app.services.images import ImageError, make_thumbnail, prepare_upload
 
 ORIENTATION = 0x0112
 GPS_IFD = 0x8825
@@ -81,3 +81,18 @@ def test_image_with_too_many_pixels_is_rejected(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(ImageError, match="too many pixels"):
         prepare_upload(encode(Image.new("RGB", (100, 100))))
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [((1024, 768), (800, 600)), ((768, 1024), (600, 800)), ((320, 240), (320, 240))],
+)
+def test_thumbnail_is_at_most_800_px_and_never_upscaled(original, expected):
+    thumb = decode(make_thumbnail(encode(Image.new("RGB", original, "white"))))
+
+    assert (thumb.format, thumb.size) == ("JPEG", expected)
+
+
+def test_thumbnail_of_a_damaged_file_is_an_image_error():
+    with pytest.raises(ImageError):
+        make_thumbnail(b"not a photo")

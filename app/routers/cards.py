@@ -25,6 +25,7 @@ from app.services.limits import (
 from app.services.llm_calls import RecordingClient, save_calls
 from app.services.recognizer import Recognition, RecognitionError, Recognizer
 from app.services.storage import PhotoStorage, StorageError
+from app.services.thumbnails import delete_thumbnail, save_thumbnail
 from app.services.vision import VisionError, identify_object
 from app.templating import templates, wants_html
 
@@ -330,6 +331,8 @@ def create_card_from_photo(
     photo, card_id, created = _save_photo(
         db, storage, user.id, jpeg, recognition, word.id, route=route, vlm=vlm
     )
+    if created:  # an existing card keeps its first photo, so this one needs no copy
+        save_thumbnail(db, storage, photo, jpeg)
     # SigLIP's score only describes its own guess, not Gemini's.
     confidence = recognition.confidence if route == PhotoRoute.FAST else None
     card = _card_out(word, card_id, photo, confidence)
@@ -354,6 +357,7 @@ def label_photo(
     response: Response,
     user: CurrentUser,
     db: DbSession,
+    storage: Annotated[PhotoStorage, Depends(get_storage)],
 ) -> CardOut | Response:
     """Make the card for a photo the model couldn't recognize, from the user's pick."""
     mine = select(Photo).where(Photo.id == photo_id, Photo.user_id == user.id)
@@ -389,6 +393,8 @@ def label_photo(
     photo.route = PhotoRoute.USER
     card_id, created = _add_to_deck(db, user.id, word.id, photo.id)
     db.commit()
+    if created:
+        save_thumbnail(db, storage, photo)
 
     card = _card_out(word, card_id, photo, confidence=None)
     return _card_response(request, response, card, created)
@@ -448,18 +454,29 @@ def list_cards(
     status_code=status.HTTP_204_NO_CONTENT,
     responses={404: {"description": "No such card in this user's deck"}},
 )
-def remove_card(card_id: int, request: Request, user: CurrentUser, db: DbSession) -> Response:
-    # Deletes the deck entry only. The photo and any feedback stay: they're the
-    # evaluation record of what the model got wrong.
-    deleted = db.scalar(
+def remove_card(
+    card_id: int,
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Annotated[PhotoStorage, Depends(get_storage)],
+) -> Response:
+    # Deletes the deck entry and its thumbnail. The photo row, the original (until
+    # it expires) and any feedback stay: they're the evaluation record of what the
+    # model got wrong.
+    deleted = db.execute(
         delete(UserCard)
         .where(UserCard.id == card_id, UserCard.user_id == user.id)
-        .returning(UserCard.id)
-    )
+        .returning(UserCard.photo_id)
+    ).one_or_none()
     # 404 (not 403) for another user's card, as in review: ids can't be probed.
     if deleted is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Card not found")
     db.commit()
+    # After the commit: if S3 fails, the card is still gone and the next
+    # app.sync_thumbnails run deletes the leftover copy.
+    if deleted.photo_id is not None:
+        delete_thumbnail(db, storage, db.get_one(Photo, deleted.photo_id))
     if wants_html(request):
         # HTMX swaps nothing on a 204, so the page gets a short note to replace the card with.
         return HTMLResponse('<p class="text-sm opacity-70 px-1">Removed from your deck.</p>')

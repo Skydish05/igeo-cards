@@ -190,7 +190,7 @@ The app gets a web manifest and a service worker that caches only static files, 
 
 - `ci.yml` on every push and pull request: Ruff, pytest against a `pgvector/pgvector:pg17` service container, both image builds, gitleaks, `terraform fmt -check` and `terraform validate`
 - `deploy.yml` on pushes to `main`: assume the deploy role through OIDC, push images tagged with the commit SHA to ECR, then send an SSM command to the instance that pulls, runs `alembic upgrade head`, runs `embed_words`, and restarts the stack. Finish with a smoke test of `https://<domain>/health` and fail the workflow if it doesn't answer.
-- **Rollback:** the same workflow, run by hand with an older SHA. It only works if every migration is backward compatible with the previous release (expand first, contract one release later).
+- **Rollback:** the same workflow, run by hand with an older SHA. It only works if every migration is backward compatible with the previous release (expand first, contract one release later), and going back past a migration needs a downgrade first ([DEPLOY.md](DEPLOY.md), Rollback).
 
 **Operations**
 
@@ -265,7 +265,7 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 Six screens are mocked up: Today, New card, My cards, Review, Listening round, Welcome. The camera, the picker, the "Unverified" badge, and empty and error states get designed in the item that touches them.
 
-- [ ] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, plus a one-off backfill for photos already in S3. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
+- [x] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, deleted with the card. `app.sync_thumbnails` runs on every deploy: it makes missing copies (photos already in S3, or a moment when S3 failed) and deletes leftovers. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
 - [ ] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now)
 - [ ] The photo on the new card, in the deck grid and on the review card, through presigned URLs
 - [ ] Daily hunt: `hunt` column in `labels_ko.csv`, `daily_hunt_words`, and the Today screen

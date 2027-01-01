@@ -12,6 +12,7 @@ INFRA = Path(__file__).resolve().parent.parent / "infra"
 COMPOSE = yaml.safe_load((INFRA / "docker-compose.prod.yml").read_text())
 SERVICES = COMPOSE["services"]
 NGINX = (INFRA / "nginx" / "igeo-cards.conf").read_text()
+DEPLOY_SCRIPT = (INFRA / "server" / "deploy.sh").read_text()
 DEPLOY_WORKFLOW = (INFRA.parent / ".github" / "workflows" / "deploy.yml").read_text()
 
 LONG_RUNNING = [name for name, svc in SERVICES.items() if "profiles" not in svc]
@@ -92,3 +93,9 @@ def test_the_server_runs_the_deploy_script_of_the_deployed_commit():
     assert steps == sorted(steps)
     # "&&", so a failed checkout stops the deploy instead of running the old script.
     assert command.count("&&") == 2
+
+
+def test_every_deploy_syncs_thumbnails_after_the_migrations():
+    # The API migrates on start, so the job must come after "up" or its column
+    # may not exist yet.
+    assert DEPLOY_SCRIPT.index("up -d --wait") < DEPLOY_SCRIPT.index("app.sync_thumbnails")

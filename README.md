@@ -63,7 +63,7 @@ The full design (request flows, limits, security, failure modes, costs, scaling 
 | 2. First deploy | Limits and kill switches, Terraform, production Compose and Nginx, CI/CD with OIDC and SSM, alarms and uptime checks, tested on a phone over HTTPS | ✅ Done, live |
 | 3. Gemini fallback | Vision fallback with unverified words and a per-user limit; lazy sentences with translations | 🔄 2 of 5 items |
 | | After the redesign: Gemini circuit breaker, admin review queue, showing the picker only when it's really needed | ⏳ |
-| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | ⏳ next |
+| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | 🔄 1 of 6 items |
 | 4. Ready for testers | Google sign-in, account deletion, installable PWA, mobile polish, Sentry and backups | ⏳ |
 | 5. Measure | Evaluation on about 50 labeled photos (top-3 accuracy, cost per card, threshold sweep), native-speaker check of sentences, usage report | ⏳ |
 

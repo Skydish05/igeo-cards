@@ -37,10 +37,14 @@ python3 "$repo/infra/server/fetch_env.py" --ecr-password |
 # 5. Embed new verified words, now that the migrations have run.
 "${compose[@]}" run --rm embed_words
 
-# 6. Old images fill the disk; a rollback pulls them again from ECR.
+# 6. Copies of card photos that are missing, and ones whose card is gone. A
+# second api container with the same settings; it stops the deploy if S3 fails.
+"${compose[@]}" run --rm --no-deps api python -m app.sync_thumbnails
+
+# 7. Old images fill the disk; a rollback pulls them again from ECR.
 docker image prune -af > /dev/null
 
-# 7. The whole path a browser takes: Nginx, TLS, the API.
+# 8. The whole path a browser takes: Nginx, TLS, the API.
 curl -fsS --retry 5 --retry-delay 3 --retry-all-errors \
     --resolve igeocards.com:443:127.0.0.1 https://igeocards.com/health
 echo

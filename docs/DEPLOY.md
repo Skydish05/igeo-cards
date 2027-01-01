@@ -5,7 +5,7 @@ How the production stack gets onto the server.
 **Day to day:** every push to `main` deploys itself. CI's last job calls `.github/workflows/deploy.yml` once lint, tests, image builds, the secret scan and the Terraform checks pass. It signs in to AWS through OIDC, builds and pushes both images (step 2), runs `deploy.sh` through SSM (step 5), and fails unless `https://igeocards.com/health` reports the deployed SHA as its `version`. The rest of this page is once per server, or for when the workflow can't run.
 
 What runs where:
-- `infra/docker-compose.prod.yml`: Nginx, the API, the model service, Postgres, and the `embed_words` job, all on the one EC2 instance. Only Nginx publishes ports.
+- `infra/docker-compose.prod.yml`: Nginx, the API, the model service, Postgres, and the `embed_words` job (`sync_thumbnails` runs from the API image), all on the one EC2 instance. Only Nginx publishes ports.
 - `infra/nginx/igeo-cards.conf`: HTTPS, the upload size cap and the per-IP limits.
 - `infra/server/bootstrap.sh`: swap, Docker log rotation, Certbot, boto3, and the metrics timer (`put_metrics.py` every 5 minutes, for the alarms). Once per server; safe to run again.
 - `infra/server/deploy.sh <sha>`: one deploy (or rollback) of a commit whose images are in ECR.
@@ -124,5 +124,14 @@ Run the Deploy workflow by hand with an older commit on `main`; its images are s
 ```bash
 gh workflow run deploy.yml --repo Skydish05/igeo-cards --ref main -f sha=<full sha>
 ```
+
+**If a release after that commit added a migration, downgrade the database first.** The API runs `alembic upgrade head` on start, and an older image stops there with `Can't locate revision` when the database is ahead of it. Only the newer image knows how to undo its migration, so run this while it is still deployed. `REVISION` is the newest migration in the commit you're going back to (for `1aebef6`, the last release before thumbnails: `371bf5b5c37c`):
+
+```bash
+aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
+  --parameters "commands=[\"cd /opt/igeo-cards/repo && docker compose -f infra/docker-compose.prod.yml --env-file /opt/igeo-cards/app.env run --rm --no-deps api alembic downgrade $REVISION\"]"
+```
+
+Then start the rollback right away: the newer release gives errors until the older one is running, because its column is gone. A downgrade also deletes what was in that column, so read the migration first.
 
 Or step 5 above with that SHA. This only works when migrations are backward compatible (docs/ARCHITECTURE.md, 3.5), and only for commits whose `/health` reports a version (from `feat: deploy.yml` on); the smoke test fails for older ones even if the deploy itself worked.

@@ -162,6 +162,9 @@ class Photo(Base):
     # CASCADE: deleting an account deletes the user's data (needed for PIPA requests).
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     s3_key: Mapped[str] = mapped_column(String(1024), unique=True)
+    # The copy that outlives the original. Only set while a card uses the photo;
+    # NULL also means "not made yet", which app.sync_thumbnails fixes.
+    thumb_key: Mapped[str | None] = mapped_column(String(1024), unique=True)
     # Nullable: recognition can fail, and the upload is still worth recording.
     word_id: Mapped[int | None] = mapped_column(ForeignKey("words.id"))
     # Nullable: the VLM fallback names an object without a comparable score.

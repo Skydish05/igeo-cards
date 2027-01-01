@@ -1,11 +1,14 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
+import boto3
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from moto import mock_aws
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -60,6 +63,19 @@ def ensure_database_exists(url: str) -> None:
         )
     finally:
         admin.dispose()
+
+
+@pytest.fixture
+def s3() -> Iterator[Any]:
+    """An in-memory S3 with the photo bucket."""
+    region = "ap-northeast-2"
+    with mock_aws():
+        client = boto3.client("s3", region_name=region)
+        client.create_bucket(
+            Bucket=os.environ["S3_BUCKET"],
+            CreateBucketConfiguration={"LocationConstraint": region},
+        )
+        yield client
 
 
 @pytest.fixture(scope="session")

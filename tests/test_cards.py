@@ -3,10 +3,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import boto3
 import pytest
 from fastapi.testclient import TestClient
-from moto import mock_aws
 from PIL import Image
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -28,10 +26,10 @@ from app.services.cache import load_vocabulary
 from app.services.card_generator import MAX_RETRIES, LLMError, LLMReply, Message, VocabEntry
 from app.services.images import MAX_UPLOAD_BYTES
 from app.services.recognizer import Recognition, RecognitionError
-from app.services.storage import PhotoStorage
+from app.services.storage import PhotoStorage, StorageError
+from app.sync_thumbnails import SyncResult, sync_thumbnails
 
-BUCKET = "igeo-cards-test-photos"
-REGION = "ap-northeast-2"
+BUCKET = get_settings().s3_bucket  # created by the s3 fixture in conftest.py
 # A small fixed vocabulary in the words table, so these tests don't break when
 # labels_ko.csv is edited. "ID card" keeps the CSV's spelling, as the seed sync does.
 SEED = (
@@ -91,16 +89,6 @@ class FakeLLM:
 
 
 @pytest.fixture
-def s3():
-    with mock_aws():
-        client = boto3.client("s3", region_name=REGION)
-        client.create_bucket(
-            Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": REGION}
-        )
-        yield client
-
-
-@pytest.fixture
 def fakes(client: TestClient, s3, db_session: Session) -> SimpleNamespace:
     words = {
         e.label_en: Word(
@@ -151,8 +139,9 @@ def count(db: Session, model) -> int:
     return db.scalar(select(func.count()).select_from(model))
 
 
-def stored_keys(s3) -> list[str]:
-    return [obj["Key"] for obj in s3.list_objects_v2(Bucket=BUCKET).get("Contents", [])]
+def stored_keys(s3, prefix: str = "") -> list[str]:
+    listing = s3.list_objects_v2(Bucket=BUCKET, Prefix=prefix)
+    return [obj["Key"] for obj in listing.get("Contents", [])]
 
 
 def test_a_confident_match_makes_the_card_and_saves_everything(
@@ -184,7 +173,9 @@ def test_a_confident_match_makes_the_card_and_saves_everything(
     assert photo.route == PhotoRoute.FAST
     assert photo.word_id == card.word_id == fakes.words["cup"].id
     assert photo.s3_key.startswith(f"photos/{card.user_id}/")
-    assert stored_keys(fakes.s3) == [photo.s3_key]
+    # The original expires after 30 days; the card's own copy is outside photos/.
+    assert photo.thumb_key == photo.s3_key.replace("photos/", "thumbs/")
+    assert stored_keys(fakes.s3) == [photo.s3_key, photo.thumb_key]
 
 
 def test_a_word_with_a_sentence_returns_it(
@@ -393,7 +384,7 @@ def test_db_failure_after_upload_deletes_the_photo(
 ):
     headers = auth_headers(client)
     upload(client, headers)  # a first photo, which must survive the second's failure
-    assert len(stored_keys(fakes.s3)) == 1
+    assert len(stored_keys(fakes.s3, "photos/")) == 1
 
     def failing_commit():
         raise RuntimeError("database went away")
@@ -402,7 +393,7 @@ def test_db_failure_after_upload_deletes_the_photo(
     with pytest.raises(RuntimeError, match="database went away"):
         upload(client, headers)
 
-    assert len(stored_keys(fakes.s3)) == 1  # only the first request's photo
+    assert len(stored_keys(fakes.s3, "photos/")) == 1  # only the first request's photo
 
 
 def test_vocabulary_keeps_the_csv_spelling_under_a_normalized_key(tmp_path: Path):
@@ -804,3 +795,125 @@ def test_htmx_card_shows_the_unverified_badge_and_no_level(
     assert response.status_code == 201
     assert "Unverified" in response.text
     assert "TOPIK" not in response.text
+
+
+# --- the lasting copy of a card's photo ---
+
+
+class S3Trouble(PhotoStorage):
+    """Originals still upload, but thumbnails can't be written or deleted."""
+
+    def put_thumbnail(self, photo_key: str, jpeg: bytes) -> str:
+        raise StorageError("S3 is having a bad day")
+
+    def delete(self, key: str) -> bool:
+        return False
+
+
+def test_the_thumbnail_is_an_800_px_jpeg(client: TestClient, fakes: SimpleNamespace):
+    upload(client, auth_headers(client), photo_bytes((2000, 1000)))
+
+    stored = fakes.s3.get_object(Bucket=BUCKET, Key=stored_keys(fakes.s3, "thumbs/")[0])
+
+    assert stored["ContentType"] == "image/jpeg"
+    with Image.open(stored["Body"]) as thumb:
+        assert (thumb.format, thumb.size) == ("JPEG", (800, 400))
+
+
+def test_a_second_photo_of_the_same_object_gets_no_thumbnail(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    first = upload(client, headers).json()
+    second = upload(client, headers).json()
+
+    # The card keeps its first photo, so a copy of the second would never be shown.
+    card = db_session.get(UserCard, first["card_id"])
+    assert card.photo_id == first["photo_id"] != second["photo_id"]
+    assert stored_keys(fakes.s3, "thumbs/") == [card.photo.thumb_key]
+    assert db_session.get(Photo, second["photo_id"]).thumb_key is None
+
+
+def test_a_failed_thumbnail_keeps_the_card_and_the_next_sync_makes_it(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    working = fakes.storage
+    fakes.storage = S3Trouble(BUCKET, fakes.s3)
+
+    response = upload(client, auth_headers(client))
+
+    assert response.status_code == 201
+    photo = db_session.get(Photo, response.json()["photo_id"])
+    assert photo.thumb_key is None
+
+    assert sync_thumbnails(db_session, working) == SyncResult(saved=1)
+    assert stored_keys(fakes.s3, "thumbs/") == [photo.thumb_key]
+
+
+def test_picking_a_word_makes_the_thumbnail(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    photo_id = unrecognized_photo_id(client, fakes, headers)
+    assert stored_keys(fakes.s3, "thumbs/") == []  # no card yet, so no lasting copy
+
+    client.post(f"/photos/{photo_id}/label", json={"label_en": "cup"}, headers=headers)
+
+    assert stored_keys(fakes.s3, "thumbs/") == [db_session.get(Photo, photo_id).thumb_key]
+
+
+def test_picking_a_word_after_the_original_expired_still_makes_the_card(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    photo_id = unrecognized_photo_id(client, fakes, headers)
+    fakes.s3.delete_object(Bucket=BUCKET, Key=db_session.get(Photo, photo_id).s3_key)
+
+    response = client.post(f"/photos/{photo_id}/label", json={"label_en": "cup"}, headers=headers)
+
+    assert response.status_code == 201
+    assert db_session.get(Photo, photo_id).thumb_key is None
+
+
+def test_removing_a_card_deletes_its_thumbnail_but_not_the_original(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    card = upload(client, headers).json()
+
+    response = client.delete(f"/cards/{card['card_id']}", headers=headers)
+
+    assert response.status_code == 204
+    photo = db_session.get(Photo, card["photo_id"])
+    assert photo.thumb_key is None
+    # The original is the evaluation record until the lifecycle rule removes it.
+    assert stored_keys(fakes.s3) == [photo.s3_key]
+
+
+def test_a_thumbnail_s3_would_not_delete_is_removed_by_the_next_sync(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    card = upload(client, headers).json()
+    working = fakes.storage
+    fakes.storage = S3Trouble(BUCKET, fakes.s3)
+
+    response = client.delete(f"/cards/{card['card_id']}", headers=headers)
+
+    assert response.status_code == 204  # the card is gone either way
+    photo = db_session.get(Photo, card["photo_id"])
+    assert stored_keys(fakes.s3, "thumbs/") == [photo.thumb_key]  # and still on record
+
+    assert sync_thumbnails(db_session, working) == SyncResult(deleted=1)
+    assert stored_keys(fakes.s3, "thumbs/") == []
+    assert photo.thumb_key is None
+
+
+def test_removing_someone_elses_card_leaves_its_thumbnail(
+    client: TestClient, fakes: SimpleNamespace
+):
+    card = upload(client, auth_headers(client)).json()
+    other = auth_headers(client, "other@example.com")
+
+    assert client.delete(f"/cards/{card['card_id']}", headers=other).status_code == 404
+    assert len(stored_keys(fakes.s3, "thumbs/")) == 1

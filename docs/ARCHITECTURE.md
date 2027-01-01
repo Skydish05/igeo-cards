@@ -102,15 +102,16 @@ Design points:
 
 As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the English word.
 
-Planned (phase 3b): the front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The photo is the 800 px thumbnail, served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
+Planned (phase 3b): the front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The photo is the card's 800 px thumbnail (section 4), served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
 
 ### 3.5 Deploy and rollback
 
 1. A push to `main` runs CI (Ruff, pytest against `pgvector/pgvector:pg17`, image builds, gitleaks, `terraform validate`).
-2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command that checks out that commit on the instance (compose file, Nginx config and the deploy script itself) and runs its `infra/server/deploy.sh <sha>`: write the env file from Parameter Store, pull, `docker compose up -d --wait` (the API runs `alembic upgrade head` on start), `embed_words`, `docker image prune`, and a `/health` check through Nginx. The first deploy ran the same script by hand ([DEPLOY.md](DEPLOY.md)).
+2. `deploy.yml` assumes a GitHub OIDC role, pushes both images tagged with the commit SHA, and sends an SSM command that checks out that commit on the instance (compose file, Nginx config and the deploy script itself) and runs its `infra/server/deploy.sh <sha>`: write the env file from Parameter Store, pull, `docker compose up -d --wait` (the API runs `alembic upgrade head` on start), `embed_words`, `sync_thumbnails`, `docker image prune`, and a `/health` check through Nginx. The first deploy ran the same script by hand ([DEPLOY.md](DEPLOY.md)).
 3. A smoke test calls `https://igeocards.com/health` from GitHub's runner and fails the workflow unless the reported `version` is the deployed SHA. Liveness alone would pass while the old release kept serving.
    The deploy is CI's last job (`needs` every check, pushes to `main` only), not a separate `workflow_run` workflow: `workflow_run` runs with the default branch's context even when the CI run came from a fork's pull request, which would bring untrusted code next to the deploy role. Deploys never cancel each other halfway (one `deploy` concurrency group), and CI only cancels superseded runs on pull requests.
 4. **Rollback:** run the Deploy workflow by hand (`workflow_dispatch`) with an older SHA on `main`; its images are still in ECR, so nothing is rebuilt. This only works if migrations are **backward compatible** with the previous release (expand first, contract in a later release). For example, add a nullable column, deploy, backfill, and drop the old column one release later.
+   **Going back past a migration takes one more step.** The API runs `alembic upgrade head` on start, and an older image fails there when the database is at a revision it has never heard of. So the database is downgraded first, with the newer image ([DEPLOY.md](DEPLOY.md), Rollback).
 
 ### 3.6 Daily hunt, streak and listening round
 
@@ -133,10 +134,12 @@ Planned (phase 3b). These give people a reason to open the app again. None of th
 | Postgres `daily_hunt_words` | Three words per day, shared by everyone (planned, phase 3b) | Permanent (small) | |
 | Postgres `llm_calls` | Every Gemini call: purpose, model, tokens, latency, ok | Permanent (small) | Source of cost metrics and the global cap |
 | S3 `photos/{user_id}/` | Original, 1024 px | 30 days (lifecycle rule) | Kept for "this is wrong" reports and the eval |
-| S3 `thumbs/{user_id}/` | 800 px thumbnail (planned, phase 3b) | While a card uses it | Deleted with the card or the account. 800 px, not 320: the card and review screens show it at full phone width, and one size for every screen keeps the code simple. The cost is a heavier deck page, so the grid loads photos lazily |
+| S3 `thumbs/{user_id}/` | 800 px thumbnail of a card's photo (`photos.thumb_key`) | While a card uses it | Deleted with the card (and with the account, once that exists). 800 px, not 320: the card and review screens show it at full phone width, and one size for every screen keeps the code simple. The cost is a heavier deck page, so the grid loads photos lazily |
 | S3 `backups/` | Nightly `pg_dump` | 14 days (lifecycle rule) | Encrypted at rest (SSE-S3) |
 
 The bucket has Block Public Access on. Nothing is served from S3 directly except through short-lived presigned URLs.
+
+**Thumbnails** (`app/services/thumbnails.py`): only a photo that a card uses gets one, so a photo that made no card is really gone after 30 days. A second photo of the same object gets none either, because the card keeps its first photo. The copy is made after the card is committed, and a failure is logged instead of raised: an S3 hiccup costs the picture for a while, never the card. Deleting works the same way, and `thumb_key` is cleared only once S3 has deleted the file, so the database always knows what is left over. `app.sync_thumbnails` then repairs both cases on the next deploy.
 
 **Vector search:** with a few thousand words an exact scan is fast enough. Add an HNSW index when `EXPLAIN ANALYZE` shows the scan matters (likely in the tens of thousands of rows). The index makes results approximate, so the eval would need to be re-checked after adding it.
 
@@ -197,13 +200,13 @@ Details:
 | **Disk full** (images, logs, Postgres) | Disk alarm at 80% (`put_metrics.py`) | Errors on upload or deploy | Docker log rotation (`max-size`), `docker image prune` on every deploy, ECR lifecycle policy, 30 GB gp3 volume |
 | Postgres data loss (volume, instance or mistake) | | | Nightly `pg_dump` to S3 plus daily EBS snapshots (Data Lifecycle Manager). **Target RPO: 24 h. Target RTO: about 2 h** (`terraform apply`, restore the dump, `embed_words`). Both are targets until the restore test in phase 4 measures them. |
 | EC2 instance or its availability zone fails | Site-down alarm, EC2 status check alarm | Site down | Failed host hardware: EC2's simplified automatic recovery (on by default for t3) moves the instance, keeping its disk and Elastic IP. A lost availability zone is an accepted single point of failure for the test period. Recovery: remove `prevent_destroy` in `ec2.tf`, `terraform apply` builds a new instance, deploy, restore. |
-| Bad deploy | Smoke test fails | Possibly a short outage | Roll back to the previous SHA; migrations are backward compatible |
+| Bad deploy | Smoke test fails | Possibly a short outage | Roll back to the previous SHA. If the bad release added a migration, downgrade first ([DEPLOY.md](DEPLOY.md), Rollback) |
 | TLS certificate not renewed | Certificate alarm at under 14 days left (`put_metrics.py`); the site-down alarm only fires once it has expired | Browser warning | Certbot's timer renews 30 days before expiry. Let's Encrypt no longer emails expiry warnings, so the alarm is the only warning. |
 | CPU credits run out (t3 is burstable) | `CPUCreditBalance` alarm | Slow site | Terraform sets `cpu_credits = "standard"`: the instance slows down instead of billing extra the way "unlimited" mode (the default) does. The alarm says when to resize. |
 | Secret leak | gitleaks, Google/AWS alerts | | Rotate in SSM Parameter Store and redeploy; the Gemini key only works for the Gemini API |
 | Hugging Face Hub down at startup | Model service never becomes healthy | Fast path down | Weights cached in a volume; the model revision is pinned to a commit hash so a redeploy can't pull different weights |
 | iPhone HEIC photos | Errors from the upload test | "Unsupported file" | Browsers usually convert to JPEG when a file input asks for images, and the client-side downscale re-encodes to JPEG anyway. Test on a real iPhone; add `pillow-heif` only if needed. |
-| A card's photo is missing (upload failed, or the original expired before a thumbnail was made) | Cards with no `thumb_key` | The word without a photo; review asks with the English word | Every screen handles a card without a photo. The phase 3b backfill must run before the first originals expire on Jan 10, 2027 |
+| A card's photo is missing (upload failed, or the original expired before a thumbnail was made) | Cards with no `thumb_key` | The word without a photo; review asks with the English word | `app.sync_thumbnails` makes missing copies on every deploy while the original exists, and fails the deploy if S3 refuses. Every screen handles a card without a photo |
 | Review queue never reviewed | Dashboard shows the queue size | Badges stay | Part of the weekly routine; the dashboard number makes it visible |
 | Clock and timezone bugs in limits | Tests | Limits reset at the wrong time | All timestamps are `timestamptz`; the KST day boundary is computed in one function with tests |
 

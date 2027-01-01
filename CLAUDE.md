@@ -56,6 +56,7 @@ Update these as they become real; keep them accurate.
 - Migrate: `alembic upgrade head`
 - Sync `labels_ko.csv` into the `words` table (the Docker image does this on start): `python -m app.seed_words`
 - Embed verified words that have no embedding yet (run after the sync above): `python -m model_service.embed_words`, or in Docker `docker compose -f infra/docker-compose.yml run --rm embed_words`
+- Make missing card thumbnails in S3 and delete leftover ones (every deploy runs it; safe to repeat): `python -m app.sync_thumbnails`
 - New migration after a model change: `alembic revision --autogenerate -m "..."`, then review the file by hand
 - Eval (not yet available): `python eval/run_eval.py`
 
