@@ -260,7 +260,7 @@ def test_htmx_gets_the_sentence_with_a_hidden_translation(
     assert response.headers["content-type"].startswith("text/html")
     assert SENTENCE in response.text
     assert f'data-speak="{SENTENCE}"' in response.text
-    assert "<summary" in response.text and "Show translation" in response.text
+    assert "<summary" in response.text and "Show the English" in response.text
     assert TRANSLATION in response.text
 
 

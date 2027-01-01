@@ -1,49 +1,51 @@
-{# HTMX fragment for one card; rendered from the same CardOut the JSON API returns. #}
+{# HTMX fragment for one card; rendered from the same CardOut the JSON API returns.
+   It lands under the photo on the New card screen, so its label overlaps it. #}
 {% from "_speak.html" import speak %}
-<article class="card bg-base-100 shadow">
-  <div class="card-body gap-2">
-    <div class="flex items-start justify-between gap-2">
-      <div>
-        <div class="flex items-center gap-1">
-          <p class="text-4xl font-bold grow-0" lang="ko">{{ card.korean }}</p>
-          {{ speak(card.korean, "Listen to the word") }}
-        </div>
-        <p class="opacity-70">{{ card.romanization }} · {{ card.label_en }}</p>
-      </div>
-      <div class="flex flex-col items-end gap-1">
-        {% if card.topik_level %}<span class="badge badge-outline whitespace-nowrap">TOPIK {{ card.topik_level }}</span>{% endif %}
-        {# Gemini proposed this word and no person has checked it yet (rule 1). #}
-        {% if card.unverified %}<span class="badge badge-warning whitespace-nowrap" title="Suggested by AI, not yet checked by a person">Unverified</span>{% endif %}
-      </div>
-    </div>
-    {% with s=card, fetch=True, size="text-lg" %}{% include "_sentence.html" %}{% endwith %}
-    {% if not created %}<p class="text-sm opacity-60">Already in your deck</p>{% endif %}
-
-    {# <details> opens the form without JavaScript. The form posts JSON (json-enc),
-       like every other API route, and the reply replaces this block. #}
-    <details class="feedback text-sm">
-      <summary class="cursor-pointer opacity-70">This is wrong</summary>
-      <form class="mt-2 space-y-2" hx-post="/feedback" hx-ext="json-enc"
-            hx-target="closest details" hx-swap="outerHTML" hx-disabled-elt="find button">
-        <input type="hidden" name="photo_id" value="{{ card.photo_id }}">
-        <div class="flex flex-wrap gap-x-4 gap-y-1">
-          <label class="flex items-center gap-1">
-            <input type="radio" name="reason" value="wrong_object" class="radio radio-sm" required checked>
-            Wrong object
-          </label>
-          <label class="flex items-center gap-1">
-            <input type="radio" name="reason" value="wrong_korean" class="radio radio-sm">
-            Wrong Korean
-          </label>
-          <label class="flex items-center gap-1">
-            <input type="radio" name="reason" value="other" class="radio radio-sm">
-            Other
-          </label>
-        </div>
-        <input type="text" name="note" maxlength="500" placeholder="What's wrong? (optional)"
-               class="input input-bordered input-sm w-full">
-        <button type="submit" class="btn btn-sm">Send report</button>
-      </form>
-    </details>
+{% from "_ui.html" import word_label, unverified_badge %}
+<article>
+  <h1 class="relative -mt-12 leading-none">{{ word_label(card.korean, hero=True) }}</h1>
+  <div class="mt-4 flex items-center gap-3">
+    <p class="flex-1"><span class="text-[1.375rem] font-semibold">{{ card.label_en }}</span>
+      <span class="ml-2 text-lg text-muted">{{ card.romanization }}</span></p>
+    {{ speak(card.korean, "Listen to the word", main=True) }}
   </div>
+  {% if card.unverified or not created %}
+  <p class="mt-1 flex items-center gap-2 text-muted">
+    {% if card.unverified %}{{ unverified_badge() }}{% endif %}
+    {% if not created %}Already in your deck{% endif %}
+  </p>
+  {% endif %}
+  <div class="mt-4 rounded-box bg-base-100 px-4 pt-3.5 pb-1.5">
+    {% with s=card, fetch=True %}{% include "_sentence.html" %}{% endwith %}
+  </div>
+
+  <div class="mt-4 flex gap-2.5">
+    <button type="button" data-photo="camera" class="btn btn-primary btn-xl flex-[1.5] px-3 text-[1.0625rem]">Take another photo</button>
+    <a href="#cards" class="btn btn-xl flex-1 border-base-300 bg-base-100 px-3 text-[1.0625rem]">My cards</a>
+  </div>
+
+  {# <details> opens the form without JavaScript. The form posts JSON (json-enc),
+     like every other API route, and the reply replaces this block. #}
+  <details class="mt-1 text-[0.9375rem]">
+    <summary class="flex items-center justify-between text-muted">
+      <span>{% if card.topik_level %}TOPIK level {{ card.topik_level }}{% endif %}</span>
+      <span class="inline-flex min-h-11 items-center underline underline-offset-3">This is wrong</span>
+    </summary>
+    <form class="space-y-3 rounded-box bg-base-100 p-4" hx-post="/feedback" hx-ext="json-enc"
+          hx-target="closest details" hx-swap="outerHTML" hx-disabled-elt="find button">
+      <input type="hidden" name="photo_id" value="{{ card.photo_id }}">
+      <fieldset>
+        <legend class="font-semibold">What's wrong?</legend>
+        {% for value, text in (("wrong_object", "That's not what's in my photo"), ("wrong_korean", "The Korean is wrong"), ("other", "Something else")) %}
+        <label class="flex min-h-11 cursor-pointer items-center gap-2.5">
+          <input type="radio" name="reason" value="{{ value }}" class="radio radio-sm radio-primary" required {{ "checked" if loop.first }}>
+          {{ text }}
+        </label>
+        {% endfor %}
+      </fieldset>
+      <input type="text" name="note" maxlength="500" placeholder="Anything to add? (optional)"
+             aria-label="Anything to add? (optional)" class="input input-lg w-full text-base">
+      <button type="submit" class="btn btn-lg w-full border-base-300 bg-base-100 text-base">Send report</button>
+    </form>
+  </details>
 </article>

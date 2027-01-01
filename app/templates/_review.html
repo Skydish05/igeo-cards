@@ -1,57 +1,70 @@
-{# HTMX fragment for the Review tab; rendered from the same ReviewNext as the JSON API. #}
+{# HTMX fragment for the Review screen; rendered from the same ReviewNext as the JSON API. #}
 {% from "_speak.html" import speak %}
+{% from "_ui.html" import word_label, finder, level, unverified_badge %}
 {% set card = review.card %}
 {% if card %}
-<p class="text-sm opacity-70 px-1 mb-2">{{ review.due_count }} card{{ "s" if review.due_count != 1 }} due</p>
-<article class="card bg-base-100 shadow">
-  <div class="card-body gap-3">
-    <div class="flex justify-between text-xs opacity-60">
-      <span>Box {{ card.box }}</span>
-      <span>{% if card.unverified %}Unverified{% if card.topik_level %} · {% endif %}{% endif %}{% if card.topik_level %}TOPIK {{ card.topik_level }}{% endif %}</span>
-    </div>
-    {# Front: the English word, so the learner practises recalling the Korean. #}
-    <p class="text-center opacity-70">What's the Korean for</p>
-    <p class="text-center text-3xl font-bold">{{ card.label_en }}</p>
-    {# <details> reveals the answer without JavaScript, and keeps the grading
-       buttons hidden until the learner has actually looked. #}
-    <details class="group">
-      <summary class="btn btn-block group-open:hidden">Show answer</summary>
-      <div class="space-y-3 text-center">
-        {# Inside the answer, so listening can't give the word away. #}
-        <div class="flex items-center justify-center gap-1">
-          <p class="text-4xl font-bold grow-0" lang="ko">{{ card.korean }}</p>
-          {{ speak(card.korean, "Listen to the word") }}
-        </div>
-        <p class="opacity-70">{{ card.romanization }}</p>
-        {# Fetched as soon as the card loads, while the learner is still
-           thinking, so it's usually ready when the answer opens. #}
-        {% with s=card, fetch=True, justify="justify-center" %}{% include "_sentence.html" %}{% endwith %}
-        {# json-enc: the route takes a JSON body like every other API route.
-           hx-swap="none": the JSON result isn't shown; the HX-Trigger it sends
-           makes #review load the next card. #}
-        {# Both buttons disabled while one answer is in flight (the server's 409 is
-           the real double-tap guard; this just avoids sending the second request).
-           A plain selector, since the attribute is inherited and resolved per button. #}
-        <div class="flex gap-2" hx-ext="json-enc" hx-swap="none" hx-disabled-elt="#review button">
-          <button class="btn btn-error flex-1"
-                  hx-post="/review/{{ card.card_id }}" hx-vals='{"correct": false}'>I didn't</button>
-          <button class="btn btn-success flex-1"
-                  hx-post="/review/{{ card.card_id }}" hx-vals='{"correct": true}'>I knew it</button>
-        </div>
-      </div>
-    </details>
+<p class="absolute top-8 right-5 font-semibold">{{ review.due_count }} card{{ "s" if review.due_count != 1 }} due</p>
+<article class="group/card">
+  {# Front: the English word, so the learner practises recalling the Korean.
+     Item 3 puts their photo here instead. #}
+  <div class="relative grid h-[38dvh] max-h-80 min-h-52 place-items-center rounded-[1.75rem] bg-base-100 p-12">
+    {{ finder("text-[#9db3aa]") }}
+    <p class="text-center font-display text-[2.5rem] leading-tight">{{ card.label_en }}</p>
   </div>
+  <div class="mt-8 text-center group-has-[details.answer[open]]/card:hidden">
+    <h1 class="font-display text-[2.5rem] leading-tight" lang="ko">이거 뭐예요?</h1>
+    <p class="mt-1 text-[1.0625rem] text-muted">What is this in Korean? Say it out loud first.</p>
+  </div>
+  {# <details> reveals the answer without JavaScript, and keeps the grading
+     buttons hidden until the learner has actually looked. #}
+  <details class="answer group/answer">
+    <summary class="btn btn-primary btn-xl mt-7 w-full text-[1.0625rem] group-open/answer:hidden">Show the word</summary>
+    {# Everything Korean is inside the answer, so nothing gives the word away. #}
+    <div class="relative -mt-9 pl-4 leading-none">{{ word_label(card.korean, hero=True) }}</div>
+    <div class="mt-5 flex items-center gap-3">
+      <div class="flex-1">
+        <p class="text-lg text-muted">{{ card.romanization }}</p>
+        <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          {{ level(card.box) }}
+          {% if card.topik_level %}<span>TOPIK {{ card.topik_level }}</span>{% endif %}
+          {% if card.unverified %}{{ unverified_badge() }}{% endif %}
+        </p>
+      </div>
+      {{ speak(card.korean, "Listen to the word", main=True) }}
+    </div>
+    {# Fetched as soon as the card loads, while the learner is still
+       thinking, so it's usually ready when the answer opens. #}
+    <div class="mt-4 rounded-box bg-base-100 px-4 pt-3.5 pb-1.5">
+      {% with s=card, fetch=True %}{% include "_sentence.html" %}{% endwith %}
+    </div>
+    {# json-enc: the route takes a JSON body like every other API route.
+       hx-swap="none": the JSON result isn't shown; the HX-Trigger it sends
+       makes #review-card load the next card. #}
+    {# Both buttons disabled while one answer is in flight (the server's 409 is
+       the real double-tap guard; this just avoids sending the second request).
+       A plain selector, since the attribute is inherited and resolved per button. #}
+    <div class="mt-5 flex gap-2.5" hx-ext="json-enc" hx-swap="none" hx-disabled-elt="#review-card button">
+      <button class="btn btn-xl flex-1 border-base-300 bg-base-100 text-[1.0625rem]"
+              hx-post="/review/{{ card.card_id }}" hx-vals='{"correct": false}'>Not yet</button>
+      <button class="btn btn-primary btn-xl flex-1 text-[1.0625rem]"
+              hx-post="/review/{{ card.card_id }}" hx-vals='{"correct": true}'>I knew it</button>
+    </div>
+  </details>
 </article>
 {% else %}
-<div class="card bg-base-100 shadow">
-  <div class="card-body items-center text-center">
+<div class="flex min-h-[70dvh] flex-col text-center">
+  <div class="my-auto">
     {% if review.next_due_at %}
-    <p class="font-semibold">All done for now</p>
-    <p class="text-sm opacity-70">Next card {{ review.next_due_at | due_label(now) }}.</p>
+    <h1>{{ word_label("잘했어요!", size="text-5xl") }}</h1>
+    <p class="mt-6 text-lg">All done for now. Next card {{ review.next_due_at | due_label(now) }}.</p>
     {% else %}
-    <p class="font-semibold">Nothing to review yet</p>
-    <p class="text-sm opacity-70">Photograph an object in the New card tab to add your first word.</p>
+    <h1 class="font-display text-[2rem]">Nothing to review yet</h1>
+    <p class="mt-2 text-lg text-muted">Take a photo of something near you to get your first word.</p>
     {% endif %}
+  </div>
+  <div class="grid gap-2.5">
+    <button type="button" data-photo="camera" class="btn btn-primary btn-xl text-[1.0625rem]">Take a photo</button>
+    <a href="#today" class="btn btn-xl border-base-300 bg-base-100 text-[1.0625rem]">Back to today</a>
   </div>
 </div>
 {% endif %}

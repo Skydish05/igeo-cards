@@ -116,6 +116,15 @@ class ReviewNext(BaseModel):
     next_due_at: datetime | None
 
 
+class TodayOut(BaseModel):
+    """What the Today screen shows under the photo prompt."""
+
+    card_count: int
+    due_count: int
+    # When the soonest card becomes due; None only for an empty deck.
+    next_due_at: datetime | None
+
+
 class ReviewAnswer(BaseModel):
     correct: bool
 

@@ -263,10 +263,10 @@ One item at a time, one commit per item. Each phase ends with lint and tests pas
 
 **Phase 3b: redesign and reasons to come back** (next)
 
-Six screens are mocked up: Today, New card, My cards, Review, Listening round, Welcome. The camera, the picker, the "Unverified" badge, and empty and error states get designed in the item that touches them.
+Six screens are mocked up: Today, New card, My cards, Review, Listening round, Welcome. The camera, the picker, the "Unverified" badge, and empty and error states weren't; they got their design in item 2.
 
 - [x] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, deleted with the card. `app.sync_thumbnails` runs on every deploy: it makes missing copies (photos already in S3, or a moment when S3 failed) and deletes leftovers. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
-- [ ] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now)
+- [x] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now). `GET /today` so far holds only the cards due; the camera, picker, "Unverified" badge, empty and error states are designed too
 - [ ] The photo on the new card, in the deck grid and on the review card, through presigned URLs
 - [ ] Daily hunt: `hunt` column in `labels_ko.csv`, `daily_hunt_words`, and the Today screen
 - [ ] Review history (`reviews`) and the streak

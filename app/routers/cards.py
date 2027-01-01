@@ -3,7 +3,7 @@ from typing import Annotated
 
 import anyio.from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, contains_eager
@@ -479,5 +479,5 @@ def remove_card(
         delete_thumbnail(db, storage, db.get_one(Photo, deleted.photo_id))
     if wants_html(request):
         # HTMX swaps nothing on a 204, so the page gets a short note to replace the card with.
-        return HTMLResponse('<p class="text-sm opacity-70 px-1">Removed from your deck.</p>')
+        return templates.TemplateResponse(request, "_removed.html")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

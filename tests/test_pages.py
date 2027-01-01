@@ -1,7 +1,12 @@
+import re
+
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.templating import templates
+from app.services.images import MAX_UPLOAD_BYTES
+from app.templating import APP_DIR, STATIC_DIR, templates
+
+APP_JS = (STATIC_DIR / "app.js").read_text()
 
 
 def test_index_serves_the_upload_page_without_login():
@@ -11,8 +16,8 @@ def test_index_serves_the_upload_page_without_login():
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    # The page's upload form must post to the JSON API route, not a page-only copy.
-    assert 'hx-post="/cards/from-photo"' in response.text
+    # The page's upload forms must post to the JSON API route, not a page-only copy.
+    assert response.text.count('hx-post="/cards/from-photo"') == 2
     assert 'id="auth-form"' in response.text
 
 
@@ -22,13 +27,41 @@ def test_pages_are_not_in_the_api_docs():
     assert "/" not in client.get("/openapi.json").json()["paths"]
 
 
-def test_index_reads_listen_buttons_aloud_in_korean():
-    page = TestClient(create_app()).get("/").text
-
+def test_listen_buttons_are_read_aloud_in_korean():
     # One page-level handler serves every [data-speak] button, and the buttons stay
     # hidden until a Korean voice is found.
-    assert "speechSynthesis" in page and '"ko-KR"' in page
-    assert "body:not(.can-speak) [data-speak]" in page
+    assert "speechSynthesis" in APP_JS and '"ko-KR"' in APP_JS
+    assert "body:not(.can-speak) [data-speak]" in (APP_DIR / "styles" / "app.css").read_text()
+
+
+def test_the_camera_and_the_gallery_each_have_their_own_input():
+    page = TestClient(create_app()).get("/").text
+
+    # `capture` opens the camera directly but hides the gallery, so exactly one has it.
+    inputs = re.findall(r'<input name="file"[^>]*>', page)
+    assert ["capture=" in tag for tag in inputs] == [True, False]
+    for source in ("camera", "gallery"):
+        assert f'id="photo-{source}"' in page and f'data-photo="{source}"' in page
+    # The browser refuses a photo the server would refuse, before uploading it.
+    assert page.count(f'data-max-bytes="{MAX_UPLOAD_BYTES}"') == 2
+
+
+def test_every_link_between_screens_leads_to_one():
+    screens = set(re.findall(r'"(\w+)"', re.search(r"const SCREENS = \{(.*?)\};", APP_JS, re.S)[1]))
+    page = TestClient(create_app()).get("/").text
+    markup = page + "".join(path.read_text() for path in (APP_DIR / "templates").glob("_*.html"))
+
+    links = set(re.findall(r'href="#(\w+)"', markup))
+    assert links and links <= screens
+    # An element with a screen's name as its id would make the browser scroll to it.
+    assert screens.isdisjoint(re.findall(r'\bid="([^"]+)"', markup))
+
+
+def test_the_script_only_looks_up_elements_the_page_has():
+    page = TestClient(create_app()).get("/").text
+
+    wanted = set(re.findall(r'\$\("([\w-]+)"\)', APP_JS))
+    assert wanted and wanted <= set(re.findall(r'\bid="([^"]+)"', page))
 
 
 def test_listen_button_escapes_the_text():

@@ -14,7 +14,7 @@
 ![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)
 
 > **Status: live at [igeocards.com](https://igeocards.com), in invite-only testing for now.**
-> Deployed on AWS with automatic deploys and monitoring (phase 2 done). The Gemini fallback and lazy example sentences are live; a photo-first redesign is next (phase 3b), then the rest of phase 3. See [what's built](#whats-built) and the [build plan](docs/PLAN.md).
+> Deployed on AWS with automatic deploys and monitoring (phase 2 done). The Gemini fallback and lazy example sentences are live; a photo-first redesign is under way (phase 3b), then the rest of phase 3. See [what's built](#whats-built) and the [build plan](docs/PLAN.md).
 
 ## What it does
 
@@ -63,7 +63,7 @@ The full design (request flows, limits, security, failure modes, costs, scaling 
 | 2. First deploy | Limits and kill switches, Terraform, production Compose and Nginx, CI/CD with OIDC and SSM, alarms and uptime checks, tested on a phone over HTTPS | ✅ Done, live |
 | 3. Gemini fallback | Vision fallback with unverified words and a per-user limit; lazy sentences with translations | 🔄 2 of 5 items |
 | | After the redesign: Gemini circuit breaker, admin review queue, showing the picker only when it's really needed | ⏳ |
-| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | 🔄 1 of 6 items |
+| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | 🔄 2 of 6 items |
 | 4. Ready for testers | Google sign-in, account deletion, installable PWA, mobile polish, Sentry and backups | ⏳ |
 | 5. Measure | Evaluation on about 50 labeled photos (top-3 accuracy, cost per card, threshold sweep), native-speaker check of sentences, usage report | ⏳ |
 
@@ -95,7 +95,7 @@ Recognition accuracy, Gemini cost per card and real-use numbers will come from t
 | Layer | Choice | Why |
 | --- | --- | --- |
 | API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | Typed request and response schemas, auto-generated docs at `/docs`, and the same schemas validate LLM output |
-| Frontend | Jinja2 + HTMX + Tailwind/DaisyUI | Server-rendered pages keep the project focused on the backend; HTMX swaps in fragments from the same routes as the JSON API |
+| Frontend | Jinja2 + HTMX + Tailwind/DaisyUI | Server-rendered pages keep the project focused on the backend; HTMX swaps in fragments from the same routes as the JSON API. The CSS is compiled in the Docker build, without Node |
 | Database | PostgreSQL + pgvector | One database for users, cards, the vocabulary and its embeddings: a new word is one row and one vector, with no extra service |
 | Recognition | SigLIP 2 (Hugging Face `transformers`) in its own container | Free per photo and fast on CPU; resized or replaced without touching the API |
 | LLM | Gemini (`google-genai`) | A cheap fallback for objects the fast path doesn't know, and example sentences; structured output plus Pydantic validation |

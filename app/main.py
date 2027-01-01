@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.routers import auth, cards, feedback, pages, review, words
+from app.routers import auth, cards, feedback, pages, review, today, words
 from app.templating import STATIC_DIR
 
 
@@ -30,6 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(cards.router)
     app.include_router(review.router)
+    app.include_router(today.router)
     app.include_router(words.router)
     app.include_router(feedback.router)
     app.include_router(pages.router)

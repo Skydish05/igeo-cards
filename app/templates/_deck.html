@@ -1,43 +1,44 @@
-{# HTMX fragment for the "My deck" tab; rendered from the same CardList as the JSON API.
+{# HTMX fragment for the My cards screen; rendered from the same CardList as the JSON API.
    Later pages (offset > 0) render only their list and button: they replace the
    "Show more" button in place, so the list grows without reloading the top. #}
 {% from "_speak.html" import speak %}
+{% from "_ui.html" import word_label, level, unverified_badge, finder %}
 {% if offset == 0 %}
 {% if not deck.total %}
-<div class="card bg-base-100 shadow">
-  <div class="card-body items-center text-center">
-    <p class="font-semibold">Your deck is empty</p>
-    <p class="text-sm opacity-70">Photograph an object in the New card tab to add your first word.</p>
-  </div>
+<div class="relative mt-4 grid min-h-72 place-content-center gap-1 rounded-[1.75rem] bg-base-100 p-10 text-center">
+  {{ finder("text-[#9db3aa]") }}
+  <p class="font-display text-[1.75rem]">No cards yet</p>
+  <p class="text-muted">Take a photo of something near you to get your first word.</p>
 </div>
 {% else %}
-<p class="text-sm opacity-70 px-1 mb-2">{{ deck.total }} card{{ "s" if deck.total != 1 }}</p>
+<p class="mb-3 text-muted">{{ deck.total }} card{{ "s" if deck.total != 1 }}</p>
 {% endif %}
 {% endif %}
-<ul class="space-y-2">
+<ul class="space-y-3">
   {% for card in deck.items %}
-  <li class="card bg-base-100 shadow">
-    <div class="card-body p-4 gap-1">
-      <div class="flex items-baseline justify-between gap-2">
-        <div class="flex items-center gap-1">
-          <p class="text-2xl font-bold grow-0" lang="ko">{{ card.korean }}</p>
-          {{ speak(card.korean, "Listen to the word") }}
-        </div>
-        <span class="text-xs opacity-60 whitespace-nowrap">
-          Box {{ card.box }} · {{ card.next_review_at | due_label(now) }}
-        </span>
+  <li class="rounded-box bg-base-100 px-4 pt-4 pb-1.5">
+    <div class="flex items-start gap-3">
+      <div class="min-w-0 flex-1">
+        <p>{{ word_label(card.korean) }}</p>
+        <p class="mt-2"><span class="text-lg font-semibold">{{ card.label_en }}</span>
+          <span class="ml-1 text-muted">{{ card.romanization }}</span></p>
       </div>
-      <p class="text-sm opacity-70">
-        {{ card.romanization }} · {{ card.label_en }}{% if card.topik_level %} · TOPIK {{ card.topik_level }}{% endif %}
-        {% if card.unverified %}<span class="badge badge-warning badge-sm" title="Suggested by AI, not yet checked by a person">Unverified</span>{% endif %}
-      </p>
+      {{ speak(card.korean, "Listen to the word") }}
+    </div>
+    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+      {{ level(card.box) }}
+      <span>{{ card.next_review_at | due_label(now) | capitalize }}</span>
+      {% if card.topik_level %}<span>TOPIK {{ card.topik_level }}</span>{% endif %}
+      {% if card.unverified %}{{ unverified_badge() }}{% endif %}
+    </p>
+    <div class="mt-3 border-t border-base-300 pt-2">
       {% with s=card, fetch=False %}{% include "_sentence.html" %}{% endwith %}
     </div>
   </li>
   {% endfor %}
 </ul>
 {% if next_offset is not none %}
-<button class="btn btn-ghost btn-block mt-2"
+<button class="btn btn-xl mt-3 w-full border-base-300 bg-base-100 text-[1.0625rem]"
         hx-get="/cards?offset={{ next_offset }}&limit={{ limit }}{% if box %}&box={{ box }}{% endif %}"
         hx-target="this" hx-swap="outerHTML">
   Show more

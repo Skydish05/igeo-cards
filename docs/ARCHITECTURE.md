@@ -100,9 +100,9 @@ Design points:
 
 ### 3.4 Review
 
-As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the English word.
+As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the English word and asks "이거 뭐예요?"; the Korean word, its level and the Listen button are only in the answer.
 
-Planned (phase 3b): the front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The photo is the card's 800 px thumbnail (section 4), served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
+Planned (phase 3b): the front shows the user's own photo, so the prompt is the thing itself and not an English word to translate. The photo is the card's 800 px thumbnail (section 4), served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
 
 ### 3.5 Deploy and rollback
 
@@ -179,6 +179,7 @@ Details:
 | IAM | Instance role: S3 on this bucket, ECR pull, SSM agent. Deploy role (GitHub OIDC, this repo's `main` only): ECR push and `ssm:SendCommand` on this instance. The trust policy matches GitHub's immutable subject (`repo:owner@owner_id/name@repo_id:ref:refs/heads/main`), which this repository uses: numeric IDs are never reused, so a deleted or renamed repository recreated under the same name can't assume the role. No long-lived AWS keys anywhere. |
 | Secrets | SSM Parameter Store under `/igeo-cards/`: secrets are SecureStrings created by hand, plain values (bucket, registry) come from Terraform. `deploy.sh` writes all of them into an env file with mode 600, used only for Compose interpolation, so each container gets just the variables it lists (the model service and Postgres never see the JWT secret or the Gemini key). Never in Terraform state, images or the repo. CI runs gitleaks. |
 | Uploads | Type checked by decoding, not by file extension. Pillow's decompression-bomb limit stays on. Every image is re-encoded, which also strips EXIF (GPS location). Size is capped at Nginx and in the API. |
+| Page content | Styles, scripts and fonts all come from our own server, so no other site sees the visitors and a hacked CDN can't read the login token. Tailwind and daisyUI run once, in a stage of the API image, pinned by version and checksum. `/static/` URLs carry a content hash and are cached for a year. Only static files are compressed: the size of a compressed response can leak a token in it (BREACH). |
 | API surface | No `/docs`, `/redoc` or `/openapi.json` in production (`APP_ENV=production`). The code is public anyway; the schema just isn't served. |
 | LLM output | Treated as untrusted data: schema-validated, never executed, rendered by Jinja2 with autoescaping. |
 | Prompt injection | A photo can contain text like "ignore your instructions". The worst result is an unverified junk word, because Gemini can only pick a candidate or propose a new row; it can never change an existing word. Junk is caught by review. Gemini safety blocks are treated as "can't tell". |
@@ -286,7 +287,9 @@ The first bottleneck is model-service CPU. At about 350 ms per photo with infere
 | Proxy and TLS | Nginx + Certbot | Caddy (automatic HTTPS, but rate limiting needs a third-party plugin). ALB (a fixed hourly charge; TLS through ACM). |
 | Background work | Lazy loading + an idempotent one-off job | Celery/Redis or SQS: no work yet that needs a queue. Added at stage 2. |
 | Sessions | JWT in an HttpOnly cookie | Server-side sessions (a lookup per request, a sessions table). JWT in `localStorage` (readable by any XSS). |
-| Frontend | Jinja2 + HTMX + DaisyUI | React (a second codebase; this is a backend portfolio) |
+| Frontend | Jinja2 + HTMX + DaisyUI, and one plain script (`app/static/app.js`) | React (a second codebase; this is a backend portfolio) |
+| CSS build | Tailwind's standalone program in a Docker stage | Node and npm (a second toolchain for one file). The compiled CSS in git (goes stale without anyone noticing). |
+| Camera | Two file inputs: one with `capture`, one without | A single input: with `capture` it hides the gallery, without it some phones may not offer the camera |
 | Streak | Computed from dated rows | A counter on `users` (needs a daily reset job, and can drift from what the user really did) |
 | LLM integration | `google-genai` SDK + Pydantic + our own retries | LangChain (a layer to explain away, for two simple calls) |
 

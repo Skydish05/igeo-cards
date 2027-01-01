@@ -226,7 +226,7 @@ def test_htmx_upload_gets_the_card_as_an_html_fragment(
     # Same status codes as the JSON API, so both clients see one contract.
     assert (first.status_code, second.status_code) == (201, 200)
     assert first.headers["content-type"].startswith("text/html")
-    for text in ("컵", "keop", "cup", "TOPIK 1", "This is wrong"):
+    for text in ("컵", "keop", "cup", "TOPIK level 1", "This is wrong"):
         assert text in first.text
     # The raw score isn't shown: a correct guess can score 0.01 and read as "1%".
     assert "87%" not in first.text
@@ -491,7 +491,7 @@ def test_htmx_low_score_shows_the_guesses_as_buttons(client: TestClient, fakes: 
 
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("text/html")
-    assert "Couldn't recognize this" in response.text
+    assert "Not sure about this one" in response.text
     assert "컵" in response.text and "신분증" in response.text and "None of these" in response.text
     assert response.text.count('hx-post="/photos/') == 2
 

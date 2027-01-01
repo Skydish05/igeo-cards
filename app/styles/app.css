@@ -51,3 +51,87 @@
   /* Secondary text. 6:1 on the page background, so it stays readable outdoors. */
   --color-muted: #4c5f58;
 }
+
+@layer base {
+  /* Every <summary> here is styled as a button or link, so no default triangle. */
+  summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-info);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* The yellow sticker with a Korean word: the app's signature, sized in em so
+     one class works from the logo to a full-width word. */
+  .word-label {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.2em 0.38em 0.14em;
+    border-radius: max(6px, 0.2em);
+    background: var(--color-accent);
+    color: var(--color-accent-content);
+    font-family: var(--font-display);
+    line-height: 1.1;
+    rotate: -3deg;
+    box-shadow: 0 3px 0 rgb(19 35 30 / 0.22);
+    /* Our words fit on one line; a long one proposed by Gemini may wrap. */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .word-label.stick {
+    transform-origin: 0 50%;
+    animation: stick 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+  }
+
+  /* Camera corners around a photo (or, until item 3, around a word). */
+  .finder {
+    position: absolute;
+    inset: 1.25rem;
+    pointer-events: none;
+  }
+  .finder > i {
+    position: absolute;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 0 solid currentColor;
+  }
+  .finder > i:nth-child(1) { top: 0; left: 0; border-width: 5px 0 0 5px; border-top-left-radius: 10px; }
+  .finder > i:nth-child(2) { top: 0; right: 0; border-width: 5px 5px 0 0; border-top-right-radius: 10px; }
+  .finder > i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 5px 5px; border-bottom-left-radius: 10px; }
+  .finder > i:nth-child(4) { bottom: 0; right: 0; border-width: 0 5px 5px 0; border-bottom-right-radius: 10px; }
+
+  /* A text button that is still tall enough to tap (44 px). */
+  .text-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--color-primary);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  /* HTMX adds .htmx-request to the indicator while a request is in flight. */
+  .htmx-indicator { display: none; }
+  .htmx-request.htmx-indicator { display: flex; }
+
+  /* Listen buttons appear only once a Korean voice is found (see app.js). A body
+     class rather than per-button code also covers fragments swapped in later. */
+  body:not(.can-speak) [data-speak] { display: none; }
+}
+
+@keyframes stick {
+  from { rotate: 7deg; scale: 1.5; opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-label.stick { animation: none; }
+}

@@ -125,7 +125,7 @@ def test_htmx_empty_deck_says_so(client: TestClient, db_session: Session):
 
     response = client.get("/cards", headers=headers | {"HX-Request": "true"})
 
-    assert "Your deck is empty" in response.text
+    assert "No cards yet" in response.text
 
 
 @pytest.mark.parametrize(
@@ -156,4 +156,4 @@ def test_htmx_deck_shows_the_sentence_with_a_hidden_translation(
     response = client.get("/cards", headers=headers | {"HX-Request": "true"})
 
     assert 'data-speak="컵이 있어요."' in response.text
-    assert "Show translation" in response.text and "There is a cup." in response.text
+    assert "Show the English" in response.text and "There is a cup." in response.text

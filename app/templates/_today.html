@@ -1,0 +1,14 @@
+{# HTMX fragment for the Today screen, under the photo prompt; rendered from TodayOut. #}
+{% from "_ui.html" import icon %}
+{% if today.due_count %}
+<a href="#review" class="flex min-h-21 items-center gap-3.5 rounded-box bg-base-100 px-4 py-3">
+  <span class="grid size-14 shrink-0 place-items-center rounded-2xl bg-base-200 text-primary">{{ icon("cards", 28) }}</span>
+  <span class="flex-1"><strong class="block font-semibold">{{ today.due_count }} card{{ "s" if today.due_count != 1 }} to review</strong>
+    <span class="text-[0.9375rem] text-muted">Still know {{ "them" if today.due_count != 1 else "it" }}?</span></span>
+  <span class="text-primary">{{ icon("next", 22, 2.6) }}</span>
+</a>
+{% elif today.card_count %}
+<p class="text-center text-muted">Nothing to review right now. Next card {{ today.next_due_at | due_label(now) }}.</p>
+{% else %}
+<p class="text-center text-muted">Your first photo becomes your first card.</p>
+{% endif %}
