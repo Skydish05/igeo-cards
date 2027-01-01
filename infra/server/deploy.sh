@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy one commit on the server. Runs as root through SSM:
 #   bash /opt/igeo-cards/repo/infra/server/deploy.sh <commit sha>
+# Check that commit out first, as deploy.yml does, so this file is its own version.
 # Used by hand for the first deploy (docs/DEPLOY.md) and later by deploy.yml.
 # A rollback is the same command with an older SHA.
 set -euo pipefail

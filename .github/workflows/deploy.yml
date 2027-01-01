@@ -119,10 +119,14 @@ jobs:
 
       # The same script as the first deploy by hand (infra/server/deploy.sh),
       # run through SSM: no SSH port, no key.
+      # The server checks the commit out first, so the deploy.sh that runs is
+      # that commit's own. Bash keeps reading the file it started with: started
+      # from the old checkout, a new deploy step would be skipped on its first
+      # deploy, and a rollback would run steps the old image doesn't have.
       - name: Run deploy.sh on the server
         run: |
-          params=$(jq -cn --arg sha "$SHA" \
-            '{commands: ["bash /opt/igeo-cards/repo/infra/server/deploy.sh \($sha)"], executionTimeout: ["1800"]}')
+          params=$(jq -cn --arg sha "$SHA" --arg repo /opt/igeo-cards/repo \
+            '{commands: ["git -C \($repo) fetch --quiet origin && git -C \($repo) checkout --quiet --detach \($sha) && bash \($repo)/infra/server/deploy.sh \($sha)"], executionTimeout: ["1800"]}')
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript --comment "deploy $SHA" \
             --parameters "$params" --query Command.CommandId --output text)

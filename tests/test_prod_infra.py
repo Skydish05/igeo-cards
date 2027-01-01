@@ -12,6 +12,7 @@ INFRA = Path(__file__).resolve().parent.parent / "infra"
 COMPOSE = yaml.safe_load((INFRA / "docker-compose.prod.yml").read_text())
 SERVICES = COMPOSE["services"]
 NGINX = (INFRA / "nginx" / "igeo-cards.conf").read_text()
+DEPLOY_WORKFLOW = (INFRA.parent / ".github" / "workflows" / "deploy.yml").read_text()
 
 LONG_RUNNING = [name for name, svc in SERVICES.items() if "profiles" not in svc]
 
@@ -81,3 +82,13 @@ def test_production_requires_an_invite_code():
         "${REGISTRATION_INVITE_CODE:?}"
     )
     assert "REGISTRATION_INVITE_CODE" in (INFRA / "server" / "fetch_env.py").read_text()
+
+
+def test_the_server_runs_the_deploy_script_of_the_deployed_commit():
+    # Started from the old checkout, bash would keep running the old script: new
+    # steps skipped on their first deploy, and a rollback running missing ones.
+    command = next(line for line in DEPLOY_WORKFLOW.splitlines() if "{commands:" in line)
+    steps = [command.index(step) for step in ("fetch --quiet", "checkout --quiet", "bash ")]
+    assert steps == sorted(steps)
+    # "&&", so a failed checkout stops the deploy instead of running the old script.
+    assert command.count("&&") == 2

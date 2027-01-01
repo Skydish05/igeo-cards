@@ -73,8 +73,10 @@ No email address: Let's Encrypt no longer sends expiry emails, and the uptime ch
 
 ```bash
 aws ssm send-command --profile igeo --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
-  --parameters "commands=[\"bash /opt/igeo-cards/repo/infra/server/deploy.sh $SHA\"]"
+  --parameters "commands=[\"cd /opt/igeo-cards/repo && git fetch -q origin && git checkout -q --detach $SHA && bash infra/server/deploy.sh $SHA\"]"
 ```
+
+The checkout comes first so that the `deploy.sh` that runs belongs to the commit being deployed. Otherwise the server's old copy runs: a new step is skipped on its first deploy, and a rollback runs steps the old image doesn't have.
 
 The first run takes a few minutes longer: the model service downloads its weights into the `hf_cache` volume.
 
