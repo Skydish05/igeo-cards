@@ -16,7 +16,9 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx/igeo-cards.conf:/etc/nginx/conf.d/default.conf:ro
+      # The folder, not the file: git replaces a changed file with a new one,
+      # and a mount of a single file would keep showing the container the old one.
+      - ./nginx:/etc/nginx/conf.d:ro
       # Certbot runs on the host (Ubuntu's package and its renewal timer), so
       # no container needs the Docker socket. Nginx only reads the results.
       - /etc/letsencrypt:/etc/letsencrypt:ro

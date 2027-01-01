@@ -108,3 +108,13 @@ def test_nginx_caches_and_compresses_only_static_files():
     assert "add_header " not in re.sub(r"#.*", "", static)
     # Compressing a response that holds a token can leak it (BREACH).
     assert re.sub(r"#.*", "", NGINX).count("gzip on;") == 1
+
+
+def test_a_deploy_applies_a_changed_nginx_config():
+    # A mount of the single file keeps showing the old one after a checkout, and
+    # Compose doesn't restart Nginx for it: the deploy would succeed without it.
+    assert "./nginx:/etc/nginx/conf.d:ro" in SERVICES["nginx"]["volumes"]
+    started = DEPLOY_SCRIPT.index("up -d --wait")
+    tested = DEPLOY_SCRIPT.index("exec -T nginx nginx -t")
+    reloaded = DEPLOY_SCRIPT.index("exec -T nginx nginx -s reload")
+    assert started < tested < reloaded < DEPLOY_SCRIPT.index("https://igeocards.com/health")
