@@ -1,7 +1,9 @@
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.routers import auth, cards, feedback, pages, review, words
+from app.templating import STATIC_DIR
 
 
 def create_app() -> FastAPI:
@@ -31,6 +33,8 @@ def create_app() -> FastAPI:
     app.include_router(words.router)
     app.include_router(feedback.router)
     app.include_router(pages.router)
+    # Nginx adds caching and compression in production.
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 

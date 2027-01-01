@@ -16,6 +16,27 @@ COPY pyproject.toml .
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
     && pip install -r requirements.txt
 
+# --- css: compile app/styles/app.css ---
+# Built here, once, instead of by a 130 KB script in every visitor's browser.
+# Tailwind's standalone program needs no Node. Both tools are pinned by version
+# and checksum, and only the finished app.css leaves this stage.
+FROM python:3.12-slim AS css
+ADD --checksum=sha256:e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc --chmod=755 \
+    https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.5/tailwindcss-linux-x64 /usr/local/bin/tailwindcss
+ADD --checksum=sha256:b1e758e7a719ca213ec51b2ebcc58678dd5b79a845b2853cb8a7426b53680762 \
+    https://github.com/saadeghi/daisyui/releases/download/v5.8.3/daisyui.mjs /build/styles/
+ADD --checksum=sha256:e3dc6a029c5e98dadb1eb108aa7559dfc6dbe35b0334677093ce044f93e3197c \
+    https://github.com/saadeghi/daisyui/releases/download/v5.8.3/daisyui-theme.mjs /build/styles/
+WORKDIR /build
+COPY app/styles ./styles
+COPY app/static ./static
+COPY app/templates ./templates
+RUN tailwindcss --input styles/app.css --output /out/app.css --minify
+
+# For local development: `docker build --target css-out --output app/static .`
+FROM scratch AS css-out
+COPY --from=css /out/app.css /
+
 # --- runtime: no pip cache or build leftovers, non-root ---
 FROM python:3.12-slim
 
@@ -33,6 +54,7 @@ COPY --from=builder /opt/venv /opt/venv
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+COPY --from=css /out/app.css ./app/static/app.css
 # The vocabulary source of truth (CLAUDE.md rule 1); the API reads the Korean
 # word, romanization and TOPIK level from it.
 COPY model_service/labels_ko.csv ./model_service/labels_ko.csv

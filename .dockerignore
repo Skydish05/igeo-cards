@@ -16,3 +16,6 @@ eval/photos
 *.egg-info
 .cache
 hf_cache
+
+# Compiled inside the image; a local copy may be out of date
+app/static/app.css

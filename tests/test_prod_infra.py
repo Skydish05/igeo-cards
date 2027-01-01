@@ -99,3 +99,12 @@ def test_every_deploy_syncs_thumbnails_after_the_migrations():
     # The API migrates on start, so the job must come after "up" or its column
     # may not exist yet.
     assert DEPLOY_SCRIPT.index("up -d --wait") < DEPLOY_SCRIPT.index("app.sync_thumbnails")
+
+
+def test_nginx_caches_and_compresses_only_static_files():
+    static = re.search(r"location /static/ \{(.*?)\n    \}", NGINX, re.S)[1]
+    assert "expires 1y;" in static and "gzip on;" in static
+    # An add_header in a location drops the server's own, here HSTS.
+    assert "add_header " not in re.sub(r"#.*", "", static)
+    # Compressing a response that holds a token can leak it (BREACH).
+    assert re.sub(r"#.*", "", NGINX).count("gzip on;") == 1

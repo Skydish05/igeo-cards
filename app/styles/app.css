@@ -1,0 +1,53 @@
+/* The app's one stylesheet, compiled into app/static/app.css (git-ignored) by the
+   `css` stage of the Dockerfile. Locally:
+     docker build --target css-out --output app/static .
+   Tailwind keeps only the classes it finds in the files named by @source. */
+@import "tailwindcss" source(none);
+@import "../static/fonts/fonts.css";
+@source "../templates";
+@source "../static/app.js";
+
+/* daisyUI's component classes (btn, input, ...), with our theme instead of its own. */
+@plugin "./daisyui.mjs" {
+  themes: false;
+}
+@plugin "./daisyui-theme.mjs" {
+  name: "igeo";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f1f5f3; /* page background */
+  --color-base-300: #d5e0db; /* lines */
+  --color-base-content: #13231e;
+  --color-primary: #0a5c4a;
+  --color-primary-content: #ffffff;
+  --color-secondary: #13231e;
+  --color-secondary-content: #ffffff;
+  --color-accent: #ffd83d; /* the word label, and nothing else, so it stays special */
+  --color-accent-content: #13231e;
+  --color-neutral: #13231e;
+  --color-neutral-content: #ffffff;
+  --color-info: #2f6fd0;
+  --color-info-content: #ffffff;
+  --color-success: #0a5c4a;
+  --color-success-content: #ffffff;
+  --color-warning: #8a5a00;
+  --color-warning-content: #ffffff;
+  --color-error: #b93815;
+  --color-error-content: #ffffff;
+  --radius-selector: 1rem;
+  --radius-field: 1.125rem;
+  --radius-box: 1.25rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 2px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --font-sans: "IBM Plex Sans KR", system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-display: "Jua", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  /* Secondary text. 6:1 on the page background, so it stays readable outdoors. */
+  --color-muted: #4c5f58;
+}

@@ -36,3 +36,6 @@ hf_cache/
 *.tfstate.*
 *.tfplan
 infra/terraform/terraform.tfvars
+
+# Compiled by the Dockerfile's css stage from app/styles/app.css
+app/static/app.css

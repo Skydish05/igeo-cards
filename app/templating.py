@@ -1,5 +1,6 @@
 """Jinja2 environment shared by the page routes and the HTMX fragments."""
 
+import hashlib
 import math
 from datetime import datetime
 from pathlib import Path
@@ -7,9 +8,12 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
+APP_DIR = Path(__file__).resolve().parent
+STATIC_DIR = APP_DIR / "static"
+
 # One instance for the whole app, so every router renders with the same loader
 # and autoescaping (on for .html, which keeps LLM-written sentences inert).
-templates = Jinja2Templates(directory=Path(__file__).resolve().parent / "templates")
+templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 
 def wants_html(request: Request) -> bool:
@@ -19,6 +23,22 @@ def wants_html(request: Request) -> bool:
     there is a single copy of each query and of the ownership checks.
     """
     return request.headers.get("HX-Request") == "true"
+
+
+def asset(path: str) -> str:
+    """The URL of a file in app/static, with a hash of its content.
+
+    Nginx lets browsers cache /static/ for a year. A changed file gets a new URL,
+    so a deploy is never hidden behind an old cached copy. Hashed on every call
+    rather than once: the files are small, and a rebuilt app.css then shows up
+    locally without restarting the server.
+    """
+    try:
+        digest = hashlib.sha256((STATIC_DIR / path).read_bytes()).hexdigest()[:12]
+    except FileNotFoundError:
+        # app.css only exists once it's compiled (see app/styles/app.css).
+        return f"/static/{path}"
+    return f"/static/{path}?v={digest}"
 
 
 def due_label(when: datetime, now: datetime) -> str:
@@ -41,3 +61,4 @@ def due_label(when: datetime, now: datetime) -> str:
 
 
 templates.env.filters["due_label"] = due_label
+templates.env.globals["asset"] = asset

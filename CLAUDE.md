@@ -43,6 +43,7 @@ Update these as they become real; keep them accurate.
 - Alarms that are firing: `aws cloudwatch describe-alarms --profile igeo --state-value ALARM --query 'MetricAlarms[].AlarmName'`
 - Check the server scripts: `docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 infra/server/*.sh`
 - Recognition regression test, same top 3 as `eval/results/classify_top3_before.json` (real model + local eval photos; needs the model service deps): `pytest -m model`
+- Compile the CSS (`app/styles/app.css` into `app/static/app.css`, git-ignored). Needed once before running locally, and again after using a new class in a template or script; the API image does it itself: `docker build --target css-out --output app/static .`
 - Run locally (no Docker yet): `uvicorn app.main:app --reload` (needs `JWT_SECRET`, `S3_BUCKET`, `GEMINI_API_KEY` in `.env`; see `.env.example`)
 - Run model service locally: `uvicorn model_service.main:app --port 8001`
 - Try the web UI locally without AWS (fake in-memory S3; photos vanish on restart), with Postgres and the model service running:
