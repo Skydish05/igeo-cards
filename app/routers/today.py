@@ -9,7 +9,9 @@ from app.deps import CurrentUser, DbSession, Now, get_storage
 from app.models import Photo, UserCard
 from app.schemas import HuntWord, TodayOut
 from app.services.hunt import found_today, todays_words
+from app.services.limits import day_start
 from app.services.storage import PhotoStorage
+from app.services.streak import active_days, streak_length, this_week
 from app.templating import templates, wants_html
 
 DUE_PHOTOS = 3
@@ -61,9 +63,12 @@ def today(
         )
         for word in words
     ]
+    days, date_today = active_days(db, user.id), day_start(now).date()
     result = TodayOut(
         hunt=sorted(hunt, key=lambda word: not word.found),
         due_photos=[link for key in due_thumbs if (link := storage.link(key))],
+        streak=streak_length(days, date_today),
+        week=this_week(days, date_today),
         card_count=counts[0],
         due_count=counts[1],
         next_due_at=counts[2],

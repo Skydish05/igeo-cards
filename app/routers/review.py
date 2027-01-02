@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 
 from app.deps import CurrentUser, DbSession, Now, get_storage
-from app.models import UserCard
+from app.models import Review, ReviewKind, UserCard
 from app.routers.cards import to_deck_card
 from app.schemas import ReviewAnswer, ReviewNext, ReviewResult
 from app.services.leitner import schedule
@@ -78,6 +78,17 @@ def answer(
         card.times_correct += 1
     else:
         card.times_wrong += 1
+    # In the same transaction, so the history and the card can't disagree. The
+    # request's clock, so both also agree on which side of midnight this was.
+    db.add(
+        Review(
+            user_id=user.id,
+            word_id=card.word_id,
+            kind=ReviewKind.RECALL,
+            correct=body.correct,
+            created_at=now,
+        )
+    )
     db.commit()
 
     if wants_html(request):

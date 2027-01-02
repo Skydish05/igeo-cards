@@ -1,6 +1,6 @@
 """Pydantic request/response models for the JSON API."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
@@ -140,6 +140,13 @@ class HuntWord(BaseModel):
     photo_url: str | None
 
 
+class WeekDay(BaseModel):
+    day: date
+    # Whether the user did something that day.
+    active: bool
+    is_today: bool
+
+
 class TodayOut(BaseModel):
     """What the Today screen shows."""
 
@@ -147,6 +154,10 @@ class TodayOut(BaseModel):
     hunt: list[HuntWord]
     # Links to the photos of the first few due cards.
     due_photos: list[str]
+    # Days in a row, up to today or, if nothing has happened yet today, yesterday.
+    streak: int
+    # Monday to Sunday of the current week.
+    week: list[WeekDay]
     card_count: int
     due_count: int
     # When the soonest card becomes due; None only for an empty deck.

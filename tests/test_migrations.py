@@ -14,6 +14,7 @@ TABLES = {
     "feedback",
     "llm_calls",
     "daily_hunt_words",
+    "reviews",
 }
 # The revision before pgvector, where words.source was still 'hf'.
 BEFORE_PGVECTOR = "6fa27512c2d6"

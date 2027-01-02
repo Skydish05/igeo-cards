@@ -94,6 +94,11 @@ class PhotoRoute(enum.StrEnum):
     USER = "user"  # the user picked it after "Is it one of these?"
 
 
+class ReviewKind(enum.StrEnum):
+    RECALL = "recall"  # "What is this?": moves the card's Leitner box
+    LISTEN = "listen"  # the listening round (planned): never moves a box
+
+
 class FeedbackReason(enum.StrEnum):
     WRONG_OBJECT = "wrong_object"
     WRONG_KOREAN = "wrong_korean"
@@ -236,6 +241,23 @@ class UserCard(Base):
 
     word: Mapped[Word] = relationship()
     photo: Mapped[Photo | None] = relationship()
+
+
+class Review(Base):
+    """One row per answer. user_cards only keeps totals, and both the streak and
+    "reviews per active user" need to know when."""
+
+    __tablename__ = "reviews"
+    # One user's days, for the streak on the Today screen.
+    __table_args__ = (Index(None, "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The word, not the card: removing a card must not erase past days.
+    word_id: Mapped[int] = mapped_column(ForeignKey("words.id"))
+    kind: Mapped[ReviewKind] = mapped_column(str_enum(ReviewKind, "review_kind"))
+    correct: Mapped[bool]
+    created_at: Mapped[datetime] = created_at_column()
 
 
 class LlmCall(Base):
