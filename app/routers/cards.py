@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.config import Settings, get_settings
 from app.deps import CurrentUser, DbSession, Now, get_llm, get_recognizer, get_storage
@@ -37,8 +37,10 @@ router = APIRouter(tags=["cards"])
 PICKER_SIZE = 3
 
 
-def to_deck_card(card: UserCard) -> DeckCard:
+def to_deck_card(card: UserCard, storage: PhotoStorage) -> DeckCard:
     """Shared by the deck and the review routes, so both show a card the same way."""
+    # The lasting copy, not the original: that one expires after 30 days.
+    thumb_key = card.photo.thumb_key if card.photo else None
     return DeckCard(
         card_id=card.id,
         word_id=card.word.id,
@@ -49,6 +51,8 @@ def to_deck_card(card: UserCard) -> DeckCard:
         example=card.word.example,
         example_en=card.word.example_en,
         unverified=card.word.status == WordStatus.UNVERIFIED,
+        photo_url=storage.link(thumb_key) if thumb_key else None,
+        photo_id=card.photo_id,
         box=card.box,
         next_review_at=card.next_review_at,
         created_at=card.created_at,
@@ -406,6 +410,7 @@ def list_cards(
     user: CurrentUser,
     db: DbSession,
     now: Now,
+    storage: Annotated[PhotoStorage, Depends(get_storage)],
     # Capped so one request can't pull a whole deck of thousands of cards.
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -421,9 +426,9 @@ def list_cards(
         select(UserCard)
         .where(*filters)
         .join(UserCard.word)
-        # Fill card.word from this JOIN; otherwise each card lazy-loads its word
-        # with its own query (N+1).
-        .options(contains_eager(UserCard.word))
+        # Fill card.word from this JOIN, and card.photo from a second one;
+        # otherwise each card lazy-loads both with its own queries (N+1).
+        .options(contains_eager(UserCard.word), joinedload(UserCard.photo))
         # Newest first, with id as a tie-breaker so paging is stable when two
         # cards share a timestamp (one transaction, or a bulk import).
         .order_by(UserCard.created_at.desc(), UserCard.id.desc())
@@ -431,7 +436,7 @@ def list_cards(
         .offset(offset)
     )
     deck = CardList(
-        items=[to_deck_card(card) for card in rows],
+        items=[to_deck_card(card, storage) for card in rows],
         total=total,
     )
     if wants_html(request):

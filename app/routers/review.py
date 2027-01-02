@@ -1,13 +1,16 @@
 """Leitner review: fetch the next due card, then grade it."""
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 
-from app.deps import CurrentUser, DbSession, Now
+from app.deps import CurrentUser, DbSession, Now, get_storage
 from app.models import UserCard
 from app.routers.cards import to_deck_card
 from app.schemas import ReviewAnswer, ReviewNext, ReviewResult
 from app.services.leitner import schedule
+from app.services.storage import PhotoStorage
 from app.templating import templates, wants_html
 
 router = APIRouter(tags=["review"])
@@ -15,7 +18,11 @@ router = APIRouter(tags=["review"])
 
 @router.get("/review/next", response_model=ReviewNext)
 def next_card(
-    request: Request, user: CurrentUser, db: DbSession, now: Now
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    now: Now,
+    storage: Annotated[PhotoStorage, Depends(get_storage)],
 ) -> ReviewNext | Response:
     mine = UserCard.user_id == user.id
     due = mine & (UserCard.next_review_at <= now)
@@ -28,7 +35,9 @@ def next_card(
     # The soonest upcoming card, for "all done, next card due tomorrow".
     next_due_at = db.scalar(select(func.min(UserCard.next_review_at)).where(mine))
     result = ReviewNext(
-        card=to_deck_card(card) if card else None, due_count=due_count, next_due_at=next_due_at
+        card=to_deck_card(card, storage) if card else None,
+        due_count=due_count,
+        next_due_at=next_due_at,
     )
     if wants_html(request):
         return templates.TemplateResponse(request, "_review.html", {"review": result, "now": now})

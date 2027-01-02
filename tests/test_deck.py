@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import User, UserCard, Word
+from app.models import Photo, User, UserCard, Word
 from app.templating import due_label
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
@@ -17,6 +17,24 @@ def login(client: TestClient, db: Session, email: str) -> tuple[dict[str, str], 
     token = client.post("/auth/login", json=credentials).json()["access_token"]
     user = db.scalars(select(User).where(User.email == email)).one()
     return {"Authorization": f"Bearer {token}"}, user
+
+
+def add_photo(db: Session, card: UserCard, name: str, copied: bool = True) -> Photo:
+    """Give a card a photo, with its lasting copy unless copied=False."""
+    photo = Photo(
+        user_id=card.user_id,
+        s3_key=f"photos/{card.user_id}/{name}.jpg",
+        thumb_key=f"thumbs/{card.user_id}/{name}.jpg" if copied else None,
+        word_id=card.word_id,
+        model_used="test",
+        latency_ms=1,
+    )
+    db.add(photo)
+    db.flush()
+    card.photo_id = photo.id
+    db.flush()
+    db.refresh(card)
+    return photo
 
 
 def add_card(db: Session, user: User, label: str, minutes_ago: int = 0, box: int = 1) -> UserCard:
@@ -57,6 +75,8 @@ def test_deck_lists_only_my_cards_newest_first(client: TestClient, db_session: S
         "example": None,
         "example_en": None,
         "unverified": False,
+        "photo_url": None,
+        "photo_id": None,
         "box": 1,
         "next_review_at": None,
         "created_at": None,

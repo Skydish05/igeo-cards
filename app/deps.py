@@ -5,6 +5,7 @@ from functools import lru_cache
 from typing import Annotated
 
 import boto3
+from botocore.config import Config
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -61,7 +62,12 @@ def get_recognizer() -> Recognizer:
 @lru_cache
 def get_storage() -> PhotoStorage:
     settings = get_settings()
-    return PhotoStorage(settings.s3_bucket, boto3.client("s3", region_name=settings.aws_region))
+    # Photo links must name the bucket's own region. By default boto3 signs them
+    # for the global S3 address, which redirects for a new bucket, and a
+    # signature doesn't survive a redirect.
+    config = Config(signature_version="s3v4", s3={"addressing_style": "virtual"})
+    client = boto3.client("s3", region_name=settings.aws_region, config=config)
+    return PhotoStorage(settings.s3_bucket, client)
 
 
 @lru_cache

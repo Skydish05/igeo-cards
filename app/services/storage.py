@@ -1,9 +1,27 @@
 """Photo storage in S3."""
 
+import logging
+import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+logger = logging.getLogger(__name__)
+
+# How long a photo link works. Long enough to scroll a deck that was left open
+# (its photos load lazily), short enough that a leaked link is soon useless.
+LINK_LIFETIME_S = 60 * 60
+# How long the same link is handed out again. Every signing gives a different
+# URL, which a browser would download again, so this is also how long it may
+# keep the picture. Well under LINK_LIFETIME_S, because a link also dies with the
+# instance role's credentials that signed it, and boto3 may use those until
+# about 10 minutes before they expire.
+LINK_REUSE_S = 10 * 60
+# Links are about 1.5 KB each. Forgetting them all now and then only costs a
+# repeated download, so nothing smarter is needed.
+MAX_LINKS = 5_000
 
 
 class StorageError(Exception):
@@ -11,9 +29,15 @@ class StorageError(Exception):
 
 
 class PhotoStorage:
-    def __init__(self, bucket: str, s3_client: Any) -> None:
+    def __init__(
+        self, bucket: str, s3_client: Any, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self.bucket = bucket
         self._s3 = s3_client
+        self._clock = clock
+        # key -> (link, when it was signed). In memory: one API process, and a
+        # restart just signs new ones.
+        self._links: dict[str, tuple[str, float]] = {}
 
     def put_photo(self, user_id: int, jpeg: bytes) -> str:
         # The user id prefix makes "delete everything of user N" (account deletion,
@@ -45,6 +69,38 @@ class PhotoStorage:
             return None
         except (BotoCoreError, ClientError) as exc:
             raise StorageError(f"S3 download failed: {exc}") from exc
+
+    def link(self, key: str) -> str | None:
+        """A presigned URL for one private object, for an <img> in the page.
+
+        Whoever has the URL can open that one photo until it expires, so callers
+        only pass keys of the signed-in user's own cards. Signing is local maths:
+        no request to S3, and no check that the object exists.
+        """
+        now = self._clock()
+        link, signed_at = self._links.get(key, ("", -float("inf")))
+        if now - signed_at < LINK_REUSE_S:
+            return link
+        try:
+            link = self._s3.generate_presigned_url(
+                "get_object",
+                Params={
+                    "Bucket": self.bucket,
+                    "Key": key,
+                    # private: for the user's own browser, not a shared cache.
+                    "ResponseCacheControl": f"private, max-age={LINK_REUSE_S}",
+                },
+                ExpiresIn=LINK_LIFETIME_S,
+            )
+        except (BotoCoreError, ClientError):
+            # No AWS credentials at the moment. The page shows the card without
+            # its picture, which beats not showing the deck.
+            logger.exception("could not sign a photo link")
+            return None
+        if len(self._links) >= MAX_LINKS:
+            self._links.clear()
+        self._links[key] = (link, now)
+        return link
 
     def delete(self, key: str) -> bool:
         """Best effort; False if S3 didn't delete it.

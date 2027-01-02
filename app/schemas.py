@@ -87,6 +87,11 @@ class DeckCard(BaseModel):
     example: str | None
     example_en: str | None
     unverified: bool = False
+    # A link to the user's photo that works for up to an hour. None for a card
+    # whose picture is gone or not copied yet: clients show the word alone.
+    photo_url: str | None
+    # For "this is wrong", as in CardOut. None once the photo's row is gone.
+    photo_id: int | None
     box: int
     next_review_at: datetime
     created_at: datetime
