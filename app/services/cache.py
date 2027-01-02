@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import Word, WordSource, WordStatus
+from app.models import HuntPlace, Word, WordSource, WordStatus
 from app.services.card_generator import VocabEntry
 
 Vocabulary = dict[str, VocabEntry]
@@ -41,6 +41,8 @@ def load_vocabulary(path: Path) -> Vocabulary:
                 korean=row["korean"].strip(),
                 romanization=row["romanization"].strip(),
                 topik_level=int(row["topik_level"]),
+                # Empty for most words. A typo raises, like a bad TOPIK level.
+                hunt=HuntPlace(row["hunt"]) if row.get("hunt") else None,
             )
     return vocab
 

@@ -39,6 +39,7 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
     - A word whose Korean, romanization or TOPIK level changed is updated, and its
       example sentence is cleared: all three are inputs to the sentence prompt, so
       the old sentence was written for a different word.
+    - The daily hunt mark is copied as it is.
     - Words are matched ignoring case and spacing. A word whose English spelling
       changed ("id card" -> "ID card") takes the new spelling and loses its
       embedding, because the embedding prompt uses the spelling; embed_words
@@ -62,6 +63,7 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
                     korean=entry.korean,
                     romanization=entry.romanization,
                     topik_level=entry.topik_level,
+                    hunt=entry.hunt,
                     source=WordSource.SEED,
                     status=WordStatus.VERIFIED,
                 )
@@ -78,6 +80,9 @@ def sync_seed_words(db: Session, vocab: Vocabulary) -> SyncResult:
         if (word.korean, word.romanization, word.topik_level) != vocab_fields:
             word.korean, word.romanization, word.topik_level = vocab_fields
             word.example = word.example_en = None
+            changed = True
+        if word.hunt != entry.hunt:  # not part of the sentence prompt: keep the sentence
+            word.hunt = entry.hunt
             changed = True
         if (word.source, word.status) != (WordSource.SEED, WordStatus.VERIFIED):
             word.source, word.status = WordSource.SEED, WordStatus.VERIFIED

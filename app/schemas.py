@@ -45,6 +45,11 @@ class MeOut(BaseModel):
     email: str
 
 
+class HuntProgress(BaseModel):
+    found: int
+    total: int
+
+
 class CardOut(BaseModel):
     card_id: int
     # For GET /words/{word_id}/sentence, which writes the sentence if it's missing.
@@ -71,6 +76,8 @@ class CardOut(BaseModel):
     # A word Gemini proposed that no admin has reviewed yet (rule 1): shown with
     # a badge, since its Korean hasn't been checked by a person.
     unverified: bool = False
+    # Set when this photo found one of today's hunt words.
+    hunt: HuntProgress | None = None
 
 
 class DeckCard(BaseModel):
@@ -121,9 +128,25 @@ class ReviewNext(BaseModel):
     next_due_at: datetime | None
 
 
-class TodayOut(BaseModel):
-    """What the Today screen shows under the photo prompt."""
+class HuntWord(BaseModel):
+    """One of today's three things to find."""
 
+    word_id: int
+    label_en: str
+    korean: str
+    romanization: str
+    found: bool
+    # A link to the photo that found it, as in DeckCard. None until it's found.
+    photo_url: str | None
+
+
+class TodayOut(BaseModel):
+    """What the Today screen shows."""
+
+    # Found ones first. Empty only if no word is marked for the hunt.
+    hunt: list[HuntWord]
+    # Links to the photos of the first few due cards.
+    due_photos: list[str]
     card_count: int
     due_count: int
     # When the soonest card becomes due; None only for an empty deck.

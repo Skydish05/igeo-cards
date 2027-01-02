@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.deps import get_llm, get_recognizer, get_storage
 from app.models import (
+    HuntPlace,
     LlmCall,
     LlmPurpose,
     Photo,
@@ -164,6 +165,7 @@ def test_a_confident_match_makes_the_card_and_saves_everything(
         "example_en": None,
         "confidence": 0.87,
         "unverified": False,
+        "hunt": None,
     }
     assert fakes.llm.calls == 0
     assert fakes.llm.vision_calls == []  # a confident match never asks Gemini
@@ -670,6 +672,7 @@ def test_gemini_proposes_a_new_word_saved_as_unverified(
         "example_en": None,
         "confidence": None,
         "unverified": True,
+        "hunt": None,
     }
     word = db_session.scalars(select(Word).where(Word.label_en == "electric kettle")).one()
     assert (word.status, word.source) == (WordStatus.UNVERIFIED, WordSource.VLM)
@@ -917,3 +920,26 @@ def test_removing_someone_elses_card_leaves_its_thumbnail(
 
     assert client.delete(f"/cards/{card['card_id']}", headers=other).status_code == 404
     assert len(stored_keys(fakes.s3, "thumbs/")) == 1
+
+
+def test_a_photo_of_a_hunt_word_says_how_far_the_user_is(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client)
+    fakes.words["cup"].hunt = HuntPlace.HOME
+    fakes.words["ID card"].hunt = HuntPlace.OUTSIDE  # only a second word; never in the real list
+    db_session.flush()
+
+    found = upload(client, headers)
+    again = upload(client, headers)  # the card exists already; the hunt doesn't mind
+    # The model isn't sure about the next one, so the user picks its word.
+    fakes.recognizer.confidence = 0.0001
+    unsure = upload(client, headers)
+    picked = client.post(
+        f"/photos/{unsure.json()['photo_id']}/label", json={"label_en": "ID card"}, headers=headers
+    )
+
+    assert (found.status_code, found.json()["hunt"]) == (201, {"found": 1, "total": 2})
+    assert (again.status_code, again.json()["hunt"]) == (200, {"found": 1, "total": 2})
+    assert unsure.status_code == 422
+    assert (picked.status_code, picked.json()["hunt"]) == (201, {"found": 2, "total": 2})

@@ -2,7 +2,7 @@
 (user_cards), so one generated card serves every user who photographs that object."""
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
@@ -72,6 +72,13 @@ class WordStatus(enum.StrEnum):
     UNVERIFIED = "unverified"
     # Kept rather than deleted, so the same junk proposal isn't inserted again.
     REJECTED = "rejected"
+
+
+class HuntPlace(enum.StrEnum):
+    """Where a daily hunt word is usually found."""
+
+    HOME = "home"
+    OUTSIDE = "outside"
 
 
 class LlmPurpose(enum.StrEnum):
@@ -149,7 +156,24 @@ class Word(Base):
     # The model id that produced `embedding`. Recognition only compares rows from
     # the current model, and changing the model makes the job re-embed everything.
     embedding_model: Mapped[str | None] = mapped_column(String(200))
+    # Set by hand in labels_ko.csv for the few words the daily hunt may ask for;
+    # NULL for the rest. Never documents, keys or other private things.
+    hunt: Mapped[HuntPlace | None] = mapped_column(str_enum(HuntPlace, "word_hunt"))
     created_at: Mapped[datetime] = created_at_column()
+
+
+class DailyHuntWord(Base):
+    """One of a day's hunt words, the same for every user.
+
+    Stored rather than drawn again on each request, so a change to the
+    vocabulary can't swap the words halfway through the day.
+    """
+
+    __tablename__ = "daily_hunt_words"
+
+    # The Seoul date (services/limits.py, DAY_ZONE).
+    day: Mapped[date] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("words.id"), primary_key=True)
 
 
 class Photo(Base):

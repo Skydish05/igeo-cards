@@ -1,309 +1,309 @@
-label_en,korean,romanization,topik_level
-cup,컵,keop,1
-bottle,병,byeong,2
-chair,의자,uija,1
-desk,책상,chaeksang,1
-book,책,chaek,1
-pen,펜,pen,1
-pencil,연필,yeonpil,1
-bag,가방,gabang,1
-smartphone,휴대폰,hyudaepon,1
-laptop,노트북,noteubuk,2
-clock,시계,sigye,1
-key,열쇠,yeolsoe,2
-shoes,신발,sinbal,1
-umbrella,우산,usan,1
-eyeglasses,안경,an-gyeong,1
-hat,모자,moja,1
-spoon,숟가락,sutgarak,1
-chopsticks,젓가락,jeotgarak,1
-bowl,그릇,geureut,2
-plate,접시,jeopsi,1
-knife,칼,kal,2
-refrigerator,냉장고,naengjanggo,1
-door,문,mun,1
-window,창문,changmun,1
-bed,침대,chimdae,1
-television,텔레비전,tellebijeon,1
-toothbrush,칫솔,chitsol,2
-scissors,가위,gawi,2
-apple,사과,sagwa,1
-banana,바나나,banana,1
-fork,포크,pokeu,1
-cutting board,도마,doma,2
-frying pan,프라이팬,peuraipaen,2
-cooking pot,냄비,naembi,2
-kettle,주전자,jujeonja,2
-rice cooker,밥솥,bapsot,2
-microwave,전자레인지,jeonjareinji,2
-gas stove,가스레인지,gaseureinji,2
-ladle,국자,gukja,2
-tray,쟁반,jaengban,2
-napkin,냅킨,naepkin,2
-drinking straw,빨대,ppaldae,2
-paper cup,종이컵,jongikeop,2
-drinking glass,유리컵,yurikeop,2
-wine glass,와인잔,wainjan,3
-water bottle,물병,mulbyeong,2
-drink can,캔,kaen,2
-lid,뚜껑,ttukkeong,3
-lunch box,도시락,dosirak,2
-sink,싱크대,singkeudae,2
-bread,빵,ppang,1
-rice,밥,bap,1
-egg,달걀,dalgyal,1
-milk,우유,uyu,1
-coffee,커피,keopi,1
-tea,차,cha,1
-juice,주스,juseu,1
-beer,맥주,maekju,1
-soju,소주,soju,2
-wine,와인,wain,2
-ice cubes,얼음,eoreum,2
-cake,케이크,keikeu,1
-snack,과자,gwaja,1
-candy,사탕,satang,2
-chocolate,초콜릿,chokollit,2
-ice cream,아이스크림,aiseukeurim,1
-chewing gum,껌,kkeom,2
-noodles,국수,guksu,1
-ramen,라면,ramyeon,1
-kimchi,김치,gimchi,1
-kimbap,김밥,gimbap,1
-dumpling,만두,mandu,1
-rice cake,떡,tteok,2
-dried seaweed,김,gim,2
-tofu,두부,dubu,2
-meat,고기,gogi,1
-shrimp,새우,saeu,2
-sausage,소시지,sosiji,3
-sandwich,샌드위치,saendeuwichi,2
-pizza,피자,pija,1
-hamburger,햄버거,haembeogeo,1
-cheese,치즈,chijeu,2
-soy sauce,간장,ganjang,2
-orange,오렌지,orenji,1
-grape,포도,podo,1
-strawberry,딸기,ttalgi,1
-watermelon,수박,subak,1
-pear,배,bae,1
-peach,복숭아,boksunga,2
-lemon,레몬,remon,2
-tangerine,귤,gyul,1
-tomato,토마토,tomato,1
-persimmon,감,gam,2
-pineapple,파인애플,painaepeul,2
-cherry,체리,cheri,2
-potato,감자,gamja,1
-sweet potato,고구마,goguma,2
-carrot,당근,danggeun,2
-onion,양파,yangpa,2
-napa cabbage,배추,baechu,2
-cucumber,오이,oi,2
-garlic,마늘,maneul,2
-green onion,파,pa,2
-mushroom,버섯,beoseot,2
-chili pepper,고추,gochu,2
-corn,옥수수,oksusu,2
-pumpkin,호박,hobak,2
-lettuce,상추,sangchu,3
-eggplant,가지,gaji,3
-radish,무,mu,2
-sofa,소파,sopa,1
-cushion,쿠션,kusyeon,3
-pillow,베개,begae,2
-blanket,이불,ibul,2
-curtain,커튼,keoteun,2
-carpet,카펫,kapet,3
-lamp,전등,jeondeung,2
-electric fan,선풍기,seonpunggi,2
-air conditioner,에어컨,eeokeon,2
-heater,난로,nallo,3
-humidifier,가습기,gaseupgi,4
-air purifier,공기청정기,gonggicheongjeonggi,4
-remote control,리모컨,rimokeon,2
-picture frame,액자,aekja,3
-vase,꽃병,kkotbyeong,2
-flower,꽃,kkot,1
-potted plant,화분,hwabun,2
-calendar,달력,dallyeok,1
-poster,포스터,poseuteo,3
-trash can,쓰레기통,sseuregitong,2
-broom,빗자루,bitjaru,3
-mop,대걸레,daegeolle,4
-vacuum cleaner,청소기,cheongsogi,2
-washing machine,세탁기,setakgi,2
-clothes iron,다리미,darimi,3
-hanger,옷걸이,otgeori,2
-wardrobe,옷장,otjang,2
-drawer,서랍,seorap,2
-shelf,선반,seonban,3
-bookshelf,책장,chaekjang,2
-stairs,계단,gyedan,2
-light switch,스위치,seuwichi,3
-power outlet,콘센트,konsenteu,3
-doorbell,초인종,choinjong,3
-mailbox,우편함,upyeonham,3
-padlock,자물쇠,jamulsoe,3
-cardboard box,상자,sangja,1
-basket,바구니,baguni,2
-bucket,양동이,yangdongi,3
-plastic bag,비닐봉지,binilbongji,3
-paper bag,종이봉투,jongibongtu,3
-candle,양초,yangcho,3
-lighter,라이터,raiteo,3
-battery,건전지,geonjeonji,3
-flashlight,손전등,sonjeondeung,3
-fire extinguisher,소화기,sohwagi,4
-adhesive tape,테이프,teipeu,2
-glue,풀,pul,2
-rubber band,고무줄,gomujul,3
-towel,수건,sugeon,1
-mirror,거울,geoul,1
-toothpaste,치약,chiyak,2
-soap,비누,binu,2
-shampoo,샴푸,syampu,2
-toilet,변기,byeon-gi,3
-bathtub,욕조,yokjo,3
-shower head,샤워기,syawogi,3
-toilet paper,휴지,hyuji,2
-comb,빗,bit,2
-hair dryer,드라이기,deuraigi,3
-razor,면도기,myeondogi,3
-nail clipper,손톱깎이,sontopkkakki,3
-lotion,로션,rosyeon,2
-perfume,향수,hyangsu,2
-lipstick,립스틱,ripseutik,3
-dish sponge,수세미,susemi,3
-medicine,약,yak,1
-adhesive bandage,반창고,banchanggo,3
-face mask,마스크,maseukeu,2
-shirt,셔츠,syeocheu,1
-t-shirt,티셔츠,tisyeocheu,1
-pants,바지,baji,1
-skirt,치마,chima,1
-dress,원피스,wonpiseu,2
-jacket,재킷,jaekit,2
-coat,코트,koteu,2
-sweater,스웨터,seuweteo,2
-socks,양말,yangmal,1
-gloves,장갑,janggap,2
-scarf,목도리,mokdori,2
-belt,벨트,belteu,2
-necktie,넥타이,nektai,2
-sneakers,운동화,undonghwa,1
-boots,부츠,bucheu,2
-slippers,슬리퍼,seullipeo,2
-sandals,샌들,saendeul,3
-pajamas,잠옷,jamot,2
-raincoat,비옷,biot,3
-hanbok,한복,hanbok,1
-button,단추,danchu,3
-finger ring,반지,banji,2
-necklace,목걸이,mokgeori,2
-earrings,귀걸이,gwigeori,2
-bracelet,팔찌,paljji,3
-wallet,지갑,jigap,1
-backpack,배낭,baenang,2
-suitcase,캐리어,kaerieo,3
-sunglasses,선글라스,seon-geullaseu,2
-paper notebook,공책,gongchaek,1
-eraser,지우개,jiugae,1
-ruler,자,ja,2
-sheet of paper,종이,jongi,1
-envelope,봉투,bongtu,2
-calculator,계산기,gyesan-gi,2
-stapler,스테이플러,seuteipeulleo,4
-highlighter,형광펜,hyeonggwangpen,3
-pencil case,필통,piltong,2
-sticker,스티커,seutikeo,3
-map,지도,jido,1
-dictionary,사전,sajeon,1
-newspaper,신문,sinmun,1
-magazine,잡지,japji,2
-blackboard,칠판,chilpan,2
-computer,컴퓨터,keompyuteo,1
-keyboard,키보드,kibodeu,2
-computer mouse,마우스,mauseu,2
-monitor,모니터,moniteo,2
-printer,프린터,peurinteo,3
-tablet,태블릿,taebeullit,3
-headphones,헤드폰,hedeupon,3
-earphones,이어폰,ieopon,2
-charger,충전기,chungjeon-gi,3
-camera,카메라,kamera,1
-speaker,스피커,seupikeo,3
-guitar,기타,gita,2
-piano,피아노,piano,1
-ball,공,gong,1
-soccer ball,축구공,chukgugong,2
-doll,인형,inhyeong,2
-toy,장난감,jangnan-gam,2
-balloon,풍선,pungseon,2
-coin,동전,dongjeon,2
-banknote,지폐,jipye,3
-credit card,신용카드,sinyongkadeu,2
-ticket,표,pyo,1
-passport,여권,yeogwon,2
-receipt,영수증,yeongsujeung,2
-car,자동차,jadongcha,1
-bicycle,자전거,jajeongeo,1
-bus,버스,beoseu,1
-taxi,택시,taeksi,1
-motorcycle,오토바이,otobai,2
-truck,트럭,teureok,3
-train,기차,gicha,1
-subway train,지하철,jihacheol,1
-airplane,비행기,bihaenggi,1
-traffic light,신호등,sinhodeung,2
-bench,벤치,benchi,3
-street lamp,가로등,garodeung,3
-helmet,헬멧,helmet,3
-stroller,유모차,yumocha,3
-building,건물,geonmul,1
-tree,나무,namu,1
-leaf,나뭇잎,namunnip,2
-dog,개,gae,1
-cat,고양이,goyangi,1
-bird,새,sae,1
-mug,머그컵,meogeukeop,2
-tumbler,텀블러,teombeulleo,2
-table,탁자,takja,2
-tongs,집게,jipge,3
-side dishes,반찬,banchan,2
-stew,찌개,jjigae,3
-bibimbap,비빔밥,bibimbap,1
-tteokbokki,떡볶이,tteokbokki,2
-fried chicken,치킨,chikin,1
-french fries,감자튀김,gamjatwigim,2
-salad,샐러드,saelleodeu,2
-yogurt,요구르트,yogureuteu,2
-makgeolli,막걸리,makgeolli,3
-gochujang,고추장,gochujang,3
-broccoli,브로콜리,beurokolli,3
-bell pepper,파프리카,papeurika,3
-water purifier,정수기,jeongsugi,3
-vending machine,자판기,japangi,3
-power strip,멀티탭,meoltitaep,3
-power bank,보조배터리,bojobaeteori,3
-cable,케이블,keibeul,3
-wristwatch,손목시계,sonmoksigye,2
-digital door lock,도어락,doeorak,3
-trash bag,쓰레기봉투,sseuregibongtu,3
-tissue,티슈,tisyu,3
-wet wipes,물티슈,multisyu,3
-sunscreen,선크림,seonkeurim,3
-hoodie,후드티,hudeuti,3
-jeans,청바지,cheongbaji,2
-shorts,반바지,banbaji,2
-ID card,신분증,sinbunjeung,2
-transportation card,교통카드,gyotongkadeu,3
-textbook,교과서,gyogwaseo,3
-whiteboard,화이트보드,hwaiteubodeu,2
-projector,프로젝터,peurojekteo,3
-sticky notes,포스트잇,poseuteuit,3
-escalator,에스컬레이터,eseukeolleiteo,3
-elevator,엘리베이터,ellibeiteo,2
-apartment building,아파트,apateu,1
-bus stop,버스 정류장,beoseu jeongnyujang,3
-pigeon,비둘기,bidulgi,3
+label_en,korean,romanization,topik_level,hunt
+cup,컵,keop,1,
+bottle,병,byeong,2,
+chair,의자,uija,1,home
+desk,책상,chaeksang,1,
+book,책,chaek,1,
+pen,펜,pen,1,
+pencil,연필,yeonpil,1,
+bag,가방,gabang,1,
+smartphone,휴대폰,hyudaepon,1,
+laptop,노트북,noteubuk,2,
+clock,시계,sigye,1,home
+key,열쇠,yeolsoe,2,
+shoes,신발,sinbal,1,
+umbrella,우산,usan,1,home
+eyeglasses,안경,an-gyeong,1,
+hat,모자,moja,1,home
+spoon,숟가락,sutgarak,1,home
+chopsticks,젓가락,jeotgarak,1,
+bowl,그릇,geureut,2,
+plate,접시,jeopsi,1,
+knife,칼,kal,2,
+refrigerator,냉장고,naengjanggo,1,home
+door,문,mun,1,
+window,창문,changmun,1,
+bed,침대,chimdae,1,
+television,텔레비전,tellebijeon,1,
+toothbrush,칫솔,chitsol,2,home
+scissors,가위,gawi,2,home
+apple,사과,sagwa,1,home
+banana,바나나,banana,1,home
+fork,포크,pokeu,1,home
+cutting board,도마,doma,2,
+frying pan,프라이팬,peuraipaen,2,
+cooking pot,냄비,naembi,2,
+kettle,주전자,jujeonja,2,
+rice cooker,밥솥,bapsot,2,
+microwave,전자레인지,jeonjareinji,2,
+gas stove,가스레인지,gaseureinji,2,
+ladle,국자,gukja,2,
+tray,쟁반,jaengban,2,
+napkin,냅킨,naepkin,2,
+drinking straw,빨대,ppaldae,2,
+paper cup,종이컵,jongikeop,2,
+drinking glass,유리컵,yurikeop,2,
+wine glass,와인잔,wainjan,3,
+water bottle,물병,mulbyeong,2,
+drink can,캔,kaen,2,
+lid,뚜껑,ttukkeong,3,
+lunch box,도시락,dosirak,2,
+sink,싱크대,singkeudae,2,
+bread,빵,ppang,1,home
+rice,밥,bap,1,
+egg,달걀,dalgyal,1,home
+milk,우유,uyu,1,
+coffee,커피,keopi,1,
+tea,차,cha,1,
+juice,주스,juseu,1,
+beer,맥주,maekju,1,
+soju,소주,soju,2,
+wine,와인,wain,2,
+ice cubes,얼음,eoreum,2,
+cake,케이크,keikeu,1,
+snack,과자,gwaja,1,
+candy,사탕,satang,2,
+chocolate,초콜릿,chokollit,2,
+ice cream,아이스크림,aiseukeurim,1,
+chewing gum,껌,kkeom,2,
+noodles,국수,guksu,1,
+ramen,라면,ramyeon,1,
+kimchi,김치,gimchi,1,
+kimbap,김밥,gimbap,1,home
+dumpling,만두,mandu,1,
+rice cake,떡,tteok,2,
+dried seaweed,김,gim,2,
+tofu,두부,dubu,2,
+meat,고기,gogi,1,
+shrimp,새우,saeu,2,
+sausage,소시지,sosiji,3,
+sandwich,샌드위치,saendeuwichi,2,
+pizza,피자,pija,1,
+hamburger,햄버거,haembeogeo,1,
+cheese,치즈,chijeu,2,
+soy sauce,간장,ganjang,2,
+orange,오렌지,orenji,1,
+grape,포도,podo,1,
+strawberry,딸기,ttalgi,1,
+watermelon,수박,subak,1,
+pear,배,bae,1,
+peach,복숭아,boksunga,2,
+lemon,레몬,remon,2,home
+tangerine,귤,gyul,1,
+tomato,토마토,tomato,1,home
+persimmon,감,gam,2,
+pineapple,파인애플,painaepeul,2,
+cherry,체리,cheri,2,
+potato,감자,gamja,1,home
+sweet potato,고구마,goguma,2,
+carrot,당근,danggeun,2,home
+onion,양파,yangpa,2,home
+napa cabbage,배추,baechu,2,
+cucumber,오이,oi,2,
+garlic,마늘,maneul,2,
+green onion,파,pa,2,
+mushroom,버섯,beoseot,2,
+chili pepper,고추,gochu,2,
+corn,옥수수,oksusu,2,
+pumpkin,호박,hobak,2,
+lettuce,상추,sangchu,3,
+eggplant,가지,gaji,3,
+radish,무,mu,2,
+sofa,소파,sopa,1,
+cushion,쿠션,kusyeon,3,
+pillow,베개,begae,2,
+blanket,이불,ibul,2,
+curtain,커튼,keoteun,2,
+carpet,카펫,kapet,3,
+lamp,전등,jeondeung,2,
+electric fan,선풍기,seonpunggi,2,home
+air conditioner,에어컨,eeokeon,2,
+heater,난로,nallo,3,
+humidifier,가습기,gaseupgi,4,
+air purifier,공기청정기,gonggicheongjeonggi,4,
+remote control,리모컨,rimokeon,2,home
+picture frame,액자,aekja,3,
+vase,꽃병,kkotbyeong,2,
+flower,꽃,kkot,1,
+potted plant,화분,hwabun,2,home
+calendar,달력,dallyeok,1,
+poster,포스터,poseuteo,3,
+trash can,쓰레기통,sseuregitong,2,home
+broom,빗자루,bitjaru,3,home
+mop,대걸레,daegeolle,4,
+vacuum cleaner,청소기,cheongsogi,2,
+washing machine,세탁기,setakgi,2,home
+clothes iron,다리미,darimi,3,
+hanger,옷걸이,otgeori,2,home
+wardrobe,옷장,otjang,2,
+drawer,서랍,seorap,2,
+shelf,선반,seonban,3,
+bookshelf,책장,chaekjang,2,
+stairs,계단,gyedan,2,outside
+light switch,스위치,seuwichi,3,home
+power outlet,콘센트,konsenteu,3,
+doorbell,초인종,choinjong,3,
+mailbox,우편함,upyeonham,3,
+padlock,자물쇠,jamulsoe,3,
+cardboard box,상자,sangja,1,home
+basket,바구니,baguni,2,
+bucket,양동이,yangdongi,3,
+plastic bag,비닐봉지,binilbongji,3,
+paper bag,종이봉투,jongibongtu,3,
+candle,양초,yangcho,3,home
+lighter,라이터,raiteo,3,
+battery,건전지,geonjeonji,3,home
+flashlight,손전등,sonjeondeung,3,
+fire extinguisher,소화기,sohwagi,4,
+adhesive tape,테이프,teipeu,2,
+glue,풀,pul,2,home
+rubber band,고무줄,gomujul,3,
+towel,수건,sugeon,1,home
+mirror,거울,geoul,1,
+toothpaste,치약,chiyak,2,
+soap,비누,binu,2,home
+shampoo,샴푸,syampu,2,
+toilet,변기,byeon-gi,3,
+bathtub,욕조,yokjo,3,
+shower head,샤워기,syawogi,3,
+toilet paper,휴지,hyuji,2,home
+comb,빗,bit,2,home
+hair dryer,드라이기,deuraigi,3,
+razor,면도기,myeondogi,3,
+nail clipper,손톱깎이,sontopkkakki,3,
+lotion,로션,rosyeon,2,
+perfume,향수,hyangsu,2,
+lipstick,립스틱,ripseutik,3,
+dish sponge,수세미,susemi,3,
+medicine,약,yak,1,
+adhesive bandage,반창고,banchanggo,3,
+face mask,마스크,maseukeu,2,
+shirt,셔츠,syeocheu,1,
+t-shirt,티셔츠,tisyeocheu,1,
+pants,바지,baji,1,
+skirt,치마,chima,1,
+dress,원피스,wonpiseu,2,
+jacket,재킷,jaekit,2,
+coat,코트,koteu,2,
+sweater,스웨터,seuweteo,2,
+socks,양말,yangmal,1,home
+gloves,장갑,janggap,2,
+scarf,목도리,mokdori,2,
+belt,벨트,belteu,2,home
+necktie,넥타이,nektai,2,
+sneakers,운동화,undonghwa,1,
+boots,부츠,bucheu,2,
+slippers,슬리퍼,seullipeo,2,
+sandals,샌들,saendeul,3,
+pajamas,잠옷,jamot,2,
+raincoat,비옷,biot,3,
+hanbok,한복,hanbok,1,
+button,단추,danchu,3,
+finger ring,반지,banji,2,
+necklace,목걸이,mokgeori,2,
+earrings,귀걸이,gwigeori,2,
+bracelet,팔찌,paljji,3,
+wallet,지갑,jigap,1,
+backpack,배낭,baenang,2,
+suitcase,캐리어,kaerieo,3,
+sunglasses,선글라스,seon-geullaseu,2,
+paper notebook,공책,gongchaek,1,
+eraser,지우개,jiugae,1,home
+ruler,자,ja,2,home
+sheet of paper,종이,jongi,1,
+envelope,봉투,bongtu,2,
+calculator,계산기,gyesan-gi,2,home
+stapler,스테이플러,seuteipeulleo,4,home
+highlighter,형광펜,hyeonggwangpen,3,
+pencil case,필통,piltong,2,
+sticker,스티커,seutikeo,3,
+map,지도,jido,1,
+dictionary,사전,sajeon,1,
+newspaper,신문,sinmun,1,
+magazine,잡지,japji,2,
+blackboard,칠판,chilpan,2,
+computer,컴퓨터,keompyuteo,1,
+keyboard,키보드,kibodeu,2,home
+computer mouse,마우스,mauseu,2,home
+monitor,모니터,moniteo,2,
+printer,프린터,peurinteo,3,
+tablet,태블릿,taebeullit,3,
+headphones,헤드폰,hedeupon,3,
+earphones,이어폰,ieopon,2,
+charger,충전기,chungjeon-gi,3,
+camera,카메라,kamera,1,
+speaker,스피커,seupikeo,3,
+guitar,기타,gita,2,
+piano,피아노,piano,1,
+ball,공,gong,1,
+soccer ball,축구공,chukgugong,2,
+doll,인형,inhyeong,2,
+toy,장난감,jangnan-gam,2,
+balloon,풍선,pungseon,2,
+coin,동전,dongjeon,2,home
+banknote,지폐,jipye,3,
+credit card,신용카드,sinyongkadeu,2,
+ticket,표,pyo,1,
+passport,여권,yeogwon,2,
+receipt,영수증,yeongsujeung,2,
+car,자동차,jadongcha,1,
+bicycle,자전거,jajeongeo,1,outside
+bus,버스,beoseu,1,
+taxi,택시,taeksi,1,
+motorcycle,오토바이,otobai,2,
+truck,트럭,teureok,3,
+train,기차,gicha,1,
+subway train,지하철,jihacheol,1,
+airplane,비행기,bihaenggi,1,
+traffic light,신호등,sinhodeung,2,outside
+bench,벤치,benchi,3,outside
+street lamp,가로등,garodeung,3,
+helmet,헬멧,helmet,3,
+stroller,유모차,yumocha,3,
+building,건물,geonmul,1,
+tree,나무,namu,1,outside
+leaf,나뭇잎,namunnip,2,outside
+dog,개,gae,1,
+cat,고양이,goyangi,1,
+bird,새,sae,1,
+mug,머그컵,meogeukeop,2,
+tumbler,텀블러,teombeulleo,2,
+table,탁자,takja,2,
+tongs,집게,jipge,3,
+side dishes,반찬,banchan,2,
+stew,찌개,jjigae,3,
+bibimbap,비빔밥,bibimbap,1,
+tteokbokki,떡볶이,tteokbokki,2,
+fried chicken,치킨,chikin,1,
+french fries,감자튀김,gamjatwigim,2,
+salad,샐러드,saelleodeu,2,
+yogurt,요구르트,yogureuteu,2,
+makgeolli,막걸리,makgeolli,3,
+gochujang,고추장,gochujang,3,
+broccoli,브로콜리,beurokolli,3,
+bell pepper,파프리카,papeurika,3,
+water purifier,정수기,jeongsugi,3,
+vending machine,자판기,japangi,3,outside
+power strip,멀티탭,meoltitaep,3,
+power bank,보조배터리,bojobaeteori,3,
+cable,케이블,keibeul,3,
+wristwatch,손목시계,sonmoksigye,2,
+digital door lock,도어락,doeorak,3,
+trash bag,쓰레기봉투,sseuregibongtu,3,
+tissue,티슈,tisyu,3,
+wet wipes,물티슈,multisyu,3,
+sunscreen,선크림,seonkeurim,3,
+hoodie,후드티,hudeuti,3,
+jeans,청바지,cheongbaji,2,
+shorts,반바지,banbaji,2,
+ID card,신분증,sinbunjeung,2,
+transportation card,교통카드,gyotongkadeu,3,
+textbook,교과서,gyogwaseo,3,
+whiteboard,화이트보드,hwaiteubodeu,2,
+projector,프로젝터,peurojekteo,3,
+sticky notes,포스트잇,poseuteuit,3,
+escalator,에스컬레이터,eseukeolleiteo,3,outside
+elevator,엘리베이터,ellibeiteo,2,outside
+apartment building,아파트,apateu,1,
+bus stop,버스 정류장,beoseu jeongnyujang,3,outside
+pigeon,비둘기,bidulgi,3,

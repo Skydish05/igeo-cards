@@ -20,6 +20,8 @@ from pydantic import (
     field_validator,
 )
 
+from app.models import HuntPlace
+
 # 1 first attempt + 2 retries, per the project rules. Each retry costs a full
 # LLM call, so more retries would mostly add latency and cost to a bad model.
 MAX_RETRIES = 2
@@ -81,6 +83,7 @@ class VocabEntry:
     korean: str
     romanization: str
     topik_level: int | None
+    hunt: HuntPlace | None = None  # may the daily hunt ask for it, and where is it
 
 
 class LLMCardContent(BaseModel):

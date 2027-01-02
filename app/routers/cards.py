@@ -11,9 +11,18 @@ from sqlalchemy.orm import Session, contains_eager, joinedload
 from app.config import Settings, get_settings
 from app.deps import CurrentUser, DbSession, Now, get_llm, get_recognizer, get_storage
 from app.models import LlmPurpose, Photo, PhotoRoute, UserCard, Word, WordStatus
-from app.schemas import Candidate, CardList, CardOut, DeckCard, LabelIn, UnrecognizedOut
+from app.schemas import (
+    Candidate,
+    CardList,
+    CardOut,
+    DeckCard,
+    HuntProgress,
+    LabelIn,
+    UnrecognizedOut,
+)
 from app.services.cache import find_or_create_proposed_word, normalize_label
 from app.services.card_generator import LLMClient, LLMError
+from app.services.hunt import progress_with
 from app.services.images import MAX_UPLOAD_BYTES, ImageError, prepare_upload
 from app.services.limits import (
     all_uploads_today,
@@ -148,7 +157,13 @@ def _verified_words(db: Session, labels: list[str]) -> dict[str, Word]:
     return {word.label_en: word for word in rows}
 
 
-def _card_out(word: Word, card_id: int, photo: Photo, confidence: float | None) -> CardOut:
+def _card_out(
+    word: Word,
+    card_id: int,
+    photo: Photo,
+    confidence: float | None,
+    hunt: HuntProgress | None,
+) -> CardOut:
     return CardOut(
         card_id=card_id,
         word_id=word.id,
@@ -162,6 +177,7 @@ def _card_out(word: Word, card_id: int, photo: Photo, confidence: float | None) 
         confidence=confidence,
         photo_id=photo.id,
         unverified=word.status == WordStatus.UNVERIFIED,
+        hunt=hunt,
     )
 
 
@@ -339,7 +355,8 @@ def create_card_from_photo(
         save_thumbnail(db, storage, photo, jpeg)
     # SigLIP's score only describes its own guess, not Gemini's.
     confidence = recognition.confidence if route == PhotoRoute.FAST else None
-    card = _card_out(word, card_id, photo, confidence)
+    hunt = progress_with(db, user.id, word.id, now)
+    card = _card_out(word, card_id, photo, confidence, hunt)
     return _card_response(request, response, card, created)
 
 
@@ -362,6 +379,7 @@ def label_photo(
     user: CurrentUser,
     db: DbSession,
     storage: Annotated[PhotoStorage, Depends(get_storage)],
+    now: Now,
 ) -> CardOut | Response:
     """Make the card for a photo the model couldn't recognize, from the user's pick."""
     mine = select(Photo).where(Photo.id == photo_id, Photo.user_id == user.id)
@@ -400,7 +418,8 @@ def label_photo(
     if created:
         save_thumbnail(db, storage, photo)
 
-    card = _card_out(word, card_id, photo, confidence=None)
+    hunt = progress_with(db, user.id, word.id, now)
+    card = _card_out(word, card_id, photo, confidence=None, hunt=hunt)
     return _card_response(request, response, card, created)
 
 
