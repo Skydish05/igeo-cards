@@ -1,5 +1,6 @@
 """The streak: which days count, when a day ends, and what breaks it."""
 
+import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -162,3 +163,39 @@ def test_removing_the_card_keeps_the_days(client: TestClient, db_session: Sessio
     today = client.get("/today", headers=headers).json()
     assert (today["card_count"], today["streak"]) == (0, 1)
     assert [day["active"] for day in today["week"]] == [False] * 3 + [True] + [False] * 3
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "text"), [([], None), ([0], ("1", "day")), ([1, 2], ("2", "days")), ([2, 3], None)]
+)
+def test_the_page_shows_the_streak_but_never_a_zero(
+    client: TestClient, db_session: Session, at, days_ago: list[int], text: tuple[str, str] | None
+):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+    for days in days_ago:
+        answer_on(db_session, me, card, NOON - timedelta(days=days))
+
+    page = client.get("/today", headers=headers | {"HX-Request": "true"}).text
+
+    # Sent without a streak too: it has to clear an old number from the header.
+    _, streak = page.split('<div id="streak" hx-swap-oob="true">')
+    words = re.sub("<[^>]+>", " ", streak).split()
+    assert words == (["Streak:", *text] if text else [])
+    assert client.get("/").text.count('id="streak"') == 1  # where HTMX puts it
+
+
+def test_the_page_marks_the_days_done_this_week(client: TestClient, db_session: Session, at):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+    for days in (1, 3, 4):  # Wednesday, Monday, and Sunday of the week before
+        answer_on(db_session, me, card, NOON - timedelta(days=days))
+
+    page = client.get("/today", headers=headers | {"HX-Request": "true"}).text
+
+    week = page.split("This week")[1].split("</ul>")[0].split("<li")[1:]
+    names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    assert all(name in day for name, day in zip(names, week, strict=True))
+    done = [name for name, day in zip(names, week, strict=True) if 'aria-label="Done"' in day]
+    assert done == ["Mon", "Wed"]
+    assert ["aria-current" in day for day in week] == [name == "Thu" for name in names]

@@ -23,7 +23,7 @@
   --color-primary-content: #ffffff;
   --color-secondary: #13231e;
   --color-secondary-content: #ffffff;
-  --color-accent: #ffd83d; /* the word label, and nothing else, so it stays special */
+  --color-accent: #ffd83d; /* the word label and the days done, so it stays special */
   --color-accent-content: #13231e;
   --color-neutral: #13231e;
   --color-neutral-content: #ffffff;

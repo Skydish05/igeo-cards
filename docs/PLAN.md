@@ -269,7 +269,7 @@ Six screens are mocked up: Today, New card, My cards, Review, Listening round, W
 - [x] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now). `GET /today` so far holds only the cards due; the camera, picker, "Unverified" badge, empty and error states are designed too
 - [x] The photo on the new card, in the deck grid and on the review card, through presigned URLs that are reused for 10 minutes so the phone can keep the pictures. A tile opens the card's own screen (`GET /cards/{id}`), which has the sentence, the sound and "This is wrong"
 - [x] Daily hunt: `hunt` column in `labels_ko.csv` (54 words), `daily_hunt_words`, and the Today screen. Two words found at home and one outside each day, none repeated within a week; a new card says "2 of 3 found"
-- [ ] Review history (`reviews`) and the streak
+- [x] Review history (`reviews`) and the streak: every answer is saved with its date, and Today shows the days in a row and the current week
 - [ ] Listening round
 
 **Phase 4: ready for testers**

@@ -67,8 +67,11 @@
   {# ---- Logged in. A screen with server data fetches it each time it's shown
      (app.js sends it a "show" event), so it's always current. ---- #}
   <section id="screen-today" data-screen hidden class="px-5 pt-5 pb-32">
-    <header class="flex items-center justify-between">
-      <p class="flex items-center gap-2.5">{{ word_label("이거", size="text-[1.375rem]") }} <span class="font-display text-xl">Igeo Cards</span></p>
+    <header class="flex items-center gap-2">
+      <p class="mr-auto flex items-center gap-2.5">{{ word_label("이거", size="text-[1.375rem]") }} <span class="font-display text-xl whitespace-nowrap max-[349px]:sr-only">Igeo Cards</span></p>
+      {# The streak; filled by _today.html, which knows the number. The name gives way
+         to it on a very narrow phone. #}
+      <div id="streak"></div>
       <details class="relative">
         <summary aria-label="Account" class="btn btn-circle btn-lg border-0 bg-base-100">{{ icon("user") }}</summary>
         <div class="absolute right-0 z-10 mt-2 w-64 rounded-box border border-base-300 bg-base-100 p-4 pb-2 shadow-lg">

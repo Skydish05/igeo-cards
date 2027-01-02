@@ -163,7 +163,7 @@ function logOut() {
   localStorage.removeItem(TOKEN_KEY);
   loggedIn = false;
   // Nothing of this account may stay on a shared phone.
-  for (const id of ["result", "deck", "card-detail", "review-card", "today-summary", "whoami"]) $(id).replaceChildren();
+  for (const id of ["result", "deck", "card-detail", "review-card", "today-summary", "streak", "whoami"]) $(id).replaceChildren();
   URL.revokeObjectURL($("photo").src);
   $("photo").removeAttribute("src");
 }

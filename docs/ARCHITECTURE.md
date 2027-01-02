@@ -102,7 +102,7 @@ Design points:
 
 As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The English and Korean words, the level and the Listen button are only in the answer, and the photo's alt text doesn't name the object either. A card without a photo, or whose photo doesn't load, asks with the English word. The photo is the card's 800 px thumbnail, through a presigned link (section 4).
 
-Planned (phase 3b): each answer also writes a `reviews` row in the same transaction as the box change.
+Each answer also writes a `reviews` row in the same transaction as the box change, so the history and the deck can't disagree. A refused answer (409 or 404) writes nothing.
 
 ### 3.5 Deploy and rollback
 
@@ -115,12 +115,12 @@ Planned (phase 3b): each answer also writes a `reviews` row in the same transact
 
 ### 3.6 Daily hunt, streak and listening round
 
-These give people a reason to open the app again. None of them adds a service or a Gemini call of its own. The daily hunt is built (`app/services/hunt.py`); the streak and the listening round are planned (phase 3b).
+These give people a reason to open the app again. None of them adds a service or a Gemini call of its own. The daily hunt (`app/services/hunt.py`) and the streak (`app/services/streak.py`) are built; the listening round is planned (phase 3b).
 
 - **Daily hunt.** Three words per KST day, the same for everyone: two usually found at home and one outside, so two can be found on any day without going out. A word rests for 7 days before it can come again. The first request of the day draws them and stores them in `daily_hunt_words`, so a vocabulary change can't swap them halfway through the day, and there's no nightly job. The draw is seeded by the date, so two first requests at once pick the same three words and `ON CONFLICT DO NOTHING` keeps one set.
 - **A word is found** when the user has a photo from today with that `word_id`. That's a query on `photos`, so nothing extra is stored. The Today screen shows that photo's original, not the card's copy: the card may have an older photo of the same thing, and today's original can't have expired. A word chosen in the picker counts too: with no leaderboard there is nothing to win by cheating, and refusing a real umbrella that SigLIP missed would only annoy people. Hunt photos count toward the normal upload and fallback limits.
 - **The hunt words are picked by hand** (`hunt` in `labels_ko.csv`: 44 at home, 10 outside). The app must never ask anyone to photograph something private: documents, cards, medicine, beds, mirrors (they show a person) or keys (one can be copied from a photo). A test keeps those out. Words the model easily confuses with another one (cup / mug, sneakers / shoes) are left out too. That was judged from the words' embeddings, not from photos, so a word that often fails in real use should lose its mark.
-- **Streak.** A day counts when the user made a card or answered a review or a listening question. It's computed from `photos` and `reviews`, not kept in a counter: a counter needs a nightly reset job and can drift from the data. `reviews` points at the word, not the card, so deleting a card doesn't erase past days.
+- **Streak.** A day (KST) counts when the user took a photo that got a word, or answered a review (later also a listening question). A day that isn't over yet can't break it; a whole missed day ends it, and there are no "freezes". It's computed from `photos` and `reviews` each time Today opens, not kept in a counter: a counter needs a nightly reset job and can drift from the data. The database groups the rows into days, so even years of answers come back as one row per day. `reviews` points at the word, not the card, so deleting a card doesn't erase past days.
 - **Listening round.** The phone reads a word aloud (browser speech, as on the cards) and the user picks one of four of their own photos. It needs at least four cards with photos and a Korean voice on the device; otherwise it isn't offered. Answers are stored as `reviews.kind = listen` but never move the Leitner box: a guess is right one time in four, and recognizing a word is easier than recalling it.
 
 ## 4. Data and storage
@@ -130,7 +130,7 @@ These give people a reason to open the app again. None of them adds a service or
 | Postgres `users`, `user_cards`, `feedback` | Accounts and learning state | Until the user deletes the account | `ON DELETE CASCADE` from users |
 | Postgres `words` | Shared vocabulary and sentences | Permanent | `embedding vector(768)`, `status`, `source` |
 | Postgres `photos` | One row per upload: route (fast / vlm / user), score, latency, S3 keys | Row kept for evaluation; the original image expires | |
-| Postgres `reviews` | One row per review or listening answer (planned, phase 3b) | Until the user deletes the account | Source of the streak and "reviews per active user" |
+| Postgres `reviews` | One row per review answer (listening answers too, once that round is built). History starts on the day this was deployed: earlier answers were only kept as totals | Until the user deletes the account | Source of the streak and "reviews per active user" |
 | Postgres `daily_hunt_words` | Three words per day, shared by everyone | Permanent (small) | |
 | Postgres `llm_calls` | Every Gemini call: purpose, model, tokens, latency, ok | Permanent (small) | Source of cost metrics and the global cap |
 | S3 `photos/{user_id}/` | Original, 1024 px | 30 days (lifecycle rule) | Kept for "this is wrong" reports and the eval |

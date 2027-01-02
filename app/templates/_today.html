@@ -72,3 +72,26 @@
   <p class="text-center text-muted">Your first photo becomes your first card.</p>
   {% endif %}
 </div>
+
+<section class="mt-5">
+  <h2 class="font-semibold">This week</h2>
+  <ul class="mt-2.5 flex justify-between">
+    {% for day in today.week %}
+    <li class="flex flex-col items-center gap-1.5 text-[0.8125rem] {{ 'font-semibold' if day.is_today else 'text-muted' }}"{% if day.is_today %} aria-current="date"{% endif %}>
+      {% if day.active %}
+      <span role="img" aria-label="Done" class="grid size-9 place-items-center rounded-full bg-accent text-accent-content">{{ icon("check", 18, 3) }}</span>
+      {% else %}
+      <span class="size-9 rounded-full {{ 'border-[3px] border-primary' if day.is_today else 'border-2 border-base-300' }}"></span>
+      {% endif %}
+      {{ day.day.strftime("%a") }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+{# Goes into the page header, outside this fragment. Without a streak it empties
+   the header's spot, so nobody is shown a zero. From 100 on the word "days" gives
+   way, because it would squeeze the logo on a small phone. #}
+<div id="streak" hx-swap-oob="true">
+  {%- if today.streak %}<p class="flex h-10 items-center gap-1.5 rounded-full bg-base-100 pr-3.5 pl-2.5 text-[0.9375rem] font-semibold whitespace-nowrap"><span class="text-[#c2410c]">{{ icon("flame", 20, 2.2) }}</span><span class="sr-only">Streak: </span>{{ today.streak }} <span class="{{ 'sr-only' if today.streak >= 100 }}">day{{ "s" if today.streak != 1 }}</span></p>{% endif -%}
+</div>

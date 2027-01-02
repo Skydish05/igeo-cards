@@ -260,7 +260,8 @@ def test_the_page_hides_the_english_until_asked_and_then_shows_the_photo(
 
     assert "0 of 3" in before and "<img" not in before
     assert before.count("What is it?") == 3
-    for tile, word in zip(before.split("<li")[1:], today, strict=True):
+    tiles = before.split("This week")[0].split("<li")[1:]
+    for tile, word in zip(tiles, today, strict=True):
         clue, answer = tile.split("<details")
         assert word.korean in clue and word.label_en not in clue.replace(word.korean, "")
         assert word.label_en in answer
