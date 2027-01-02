@@ -123,7 +123,7 @@ The five existing tables stay. Three tables are added.
 | words | + `embedding vector(768)` (SigLIP 2 base's size; confirm from the model config), + `embedding_model` | Fast-path recognition in pgvector; re-embed after a model change |
 | words | + `status` (verified / unverified / rejected); `source` values become `seed` / `vlm` | New words from Gemini are kept apart until reviewed |
 | words | + `example_en`; `topik_level` becomes nullable | Translation; Gemini-proposed words get a level at review |
-| words | + `hunt_ok` (from a new `hunt` column in `labels_ko.csv`) | Only hand-picked words go in the daily hunt: easy to find, no near-synonyms (cup / mug), and never documents such as an ID card or passport |
+| words | + `hunt` (home / outside, from a new column in `labels_ko.csv`) | Only hand-picked words go in the daily hunt: easy to find, no near-synonyms (cup / mug), and never anything private such as an ID card or a key |
 | users | `password_hash` nullable, + `google_sub` (unique), + `is_admin` | Google sign-in; admin pages |
 | photos | + `thumb_key`, + `route` (fast / vlm / user) | The photo on the card, in the deck and in review; fallback rate becomes a simple query |
 | llm_calls (new) | id, user_id, purpose (vision / sentence), model, input_tokens, output_tokens, latency_ms, ok, created_at | Cost per card, latency, the global daily cap |
@@ -268,7 +268,7 @@ Six screens are mocked up: Today, New card, My cards, Review, Listening round, W
 - [x] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, deleted with the card. `app.sync_thumbnails` runs on every deploy: it makes missing copies (photos already in S3, or a moment when S3 failed) and deletes leftovers. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
 - [x] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now). `GET /today` so far holds only the cards due; the camera, picker, "Unverified" badge, empty and error states are designed too
 - [x] The photo on the new card, in the deck grid and on the review card, through presigned URLs that are reused for 10 minutes so the phone can keep the pictures. A tile opens the card's own screen (`GET /cards/{id}`), which has the sentence, the sound and "This is wrong"
-- [ ] Daily hunt: `hunt` column in `labels_ko.csv`, `daily_hunt_words`, and the Today screen
+- [x] Daily hunt: `hunt` column in `labels_ko.csv` (54 words), `daily_hunt_words`, and the Today screen. Two words found at home and one outside each day, none repeated within a week; a new card says "2 of 3 found"
 - [ ] Review history (`reviews`) and the streak
 - [ ] Listening round
 

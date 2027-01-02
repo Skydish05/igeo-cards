@@ -77,14 +77,7 @@
         </div>
       </details>
     </header>
-    <div class="relative mt-5 grid min-h-[22rem] place-content-center justify-items-center rounded-[1.75rem] bg-base-100 px-8 py-12 text-center">
-      {{ finder("text-[#9db3aa]") }}
-      <h1 class="font-display text-[2.5rem] leading-tight" lang="ko">이거 뭐예요?</h1>
-      <p class="mt-1 text-[1.0625rem] text-balance text-muted">What is this? Take its photo to find out.</p>
-      <button type="button" data-photo="camera" class="btn btn-primary btn-xl mt-6 px-8 text-[1.0625rem]">{{ icon("camera") }} Take a photo</button>
-      <button type="button" data-photo="gallery" class="text-action mt-2">Choose from gallery</button>
-    </div>
-    <div id="today-summary" class="mt-4" aria-live="polite" hx-get="/today" hx-trigger="show"></div>
+    <div id="today-summary" class="mt-5 min-h-[28rem]" aria-live="polite" hx-get="/today" hx-trigger="show"></div>
   </section>
 
   <section id="screen-cards" data-screen hidden class="px-5 pt-6 pb-32">
@@ -106,7 +99,7 @@
   </section>
 
   {# The photo is shown from the phone itself; the card lands under it. #}
-  <section id="screen-new" data-screen hidden>
+  <section id="screen-new" data-screen hidden class="relative">
     <div class="relative h-[46dvh] max-h-[27rem] min-h-60 overflow-hidden bg-base-300">
       <img id="photo" alt="Your photo" class="size-full object-cover">
       <div class="absolute inset-x-8 top-14 bottom-8">{{ finder() }}</div>

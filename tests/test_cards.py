@@ -943,3 +943,21 @@ def test_a_photo_of_a_hunt_word_says_how_far_the_user_is(
     assert (again.status_code, again.json()["hunt"]) == (200, {"found": 1, "total": 2})
     assert unsure.status_code == 422
     assert (picked.status_code, picked.json()["hunt"]) == (201, {"found": 2, "total": 2})
+
+
+def test_htmx_card_celebrates_a_find_and_leads_to_the_next_one(
+    client: TestClient, fakes: SimpleNamespace, db_session: Session
+):
+    headers = auth_headers(client) | {"HX-Request": "true"}
+    plain = upload(client, headers).text  # no hunt words yet, so none are drawn
+    fakes.words["cup"].hunt = HuntPlace.HOME
+    fakes.words["ID card"].hunt = HuntPlace.OUTSIDE
+    db_session.flush()
+
+    first = upload(client, headers).text
+    fakes.recognizer.label = "ID card"
+    last = upload(client, headers).text
+
+    assert "found" not in plain and "Take another photo" in plain
+    assert "1 of 2 found" in first and "Find the last one" in first
+    assert "All 2 found!" in last and "Take another photo" in last

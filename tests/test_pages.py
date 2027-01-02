@@ -36,12 +36,13 @@ def test_listen_buttons_are_read_aloud_in_korean():
 
 def test_the_camera_and_the_gallery_each_have_their_own_input():
     page = TestClient(create_app()).get("/").text
+    today = (APP_DIR / "templates" / "_today.html").read_text()
 
     # `capture` opens the camera directly but hides the gallery, so exactly one has it.
     inputs = re.findall(r'<input name="file"[^>]*>', page)
     assert ["capture=" in tag for tag in inputs] == [True, False]
     for source in ("camera", "gallery"):
-        assert f'id="photo-{source}"' in page and f'data-photo="{source}"' in page
+        assert f'id="photo-{source}"' in page and f'data-photo="{source}"' in page + today
     # The browser refuses a photo the server would refuse, before uploading it.
     assert page.count(f'data-max-bytes="{MAX_UPLOAD_BYTES}"') == 2
 

@@ -25,6 +25,8 @@ You photograph an everyday object (a cup, a charger, a banana) and get a flashca
 - **pronunciation** of the word and the sentence, read aloud by your browser,
 - **your own photo** of the object.
 
+Every day there's a **hunt**: three things to find and photograph, two at home and one outside.
+
 Cards go into your deck. The review screen shows your photo, you try to recall the Korean word, then grade yourself. Cards move through **Leitner boxes**, a simple spaced-repetition system: a correct answer means you see the card later, a wrong one brings it back tomorrow.
 
 When the app isn't sure what it's looking at, it asks Gemini. If Gemini isn't sure either, it shows its top three guesses and lets you pick. Any card can be reported with **"This is wrong"**, and those reports become evaluation data.
@@ -63,7 +65,7 @@ The full design (request flows, limits, security, failure modes, costs, scaling 
 | 2. First deploy | Limits and kill switches, Terraform, production Compose and Nginx, CI/CD with OIDC and SSM, alarms and uptime checks, tested on a phone over HTTPS | ✅ Done, live |
 | 3. Gemini fallback | Vision fallback with unverified words and a per-user limit; lazy sentences with translations | 🔄 2 of 5 items |
 | | After the redesign: Gemini circuit breaker, admin review queue, showing the picker only when it's really needed | ⏳ |
-| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | 🔄 3 of 6 items |
+| 3b. Redesign | Your photo on every card, a new look, a daily hunt, a streak and a listening round | 🔄 4 of 6 items |
 | 4. Ready for testers | Google sign-in, account deletion, installable PWA, mobile polish, Sentry and backups | ⏳ |
 | 5. Measure | Evaluation on about 50 labeled photos (top-3 accuracy, cost per card, threshold sweep), native-speaker check of sentences, usage report | ⏳ |
 

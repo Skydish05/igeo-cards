@@ -242,3 +242,42 @@ def test_today_links_to_the_photos_of_the_next_due_cards(
 def test_unknown_hunt_place_is_rejected_by_the_database(db_session: Session, words: list[Word]):
     with pytest.raises(IntegrityError, match="ck_words_word_hunt"):
         db_session.execute(Word.__table__.update().values(hunt="school"))
+
+
+def test_the_page_hides_the_english_until_asked_and_then_shows_the_photo(
+    client: TestClient, db_session: Session, words: list[Word], at
+):
+    headers, me = login(client, db_session, "me@example.com")
+    headers |= {"HX-Request": "true"}
+    today = todays_words(db_session, MORNING)
+
+    before = client.get("/today", headers=headers).text
+    photo = take_photo(db_session, me, today[0], MORNING)
+    one_found = client.get("/today", headers=headers).text
+    for word in today[1:]:
+        take_photo(db_session, me, word, MORNING)
+    all_found = client.get("/today", headers=headers).text
+
+    assert "0 of 3" in before and "<img" not in before
+    assert before.count("What is it?") == 3
+    for tile, word in zip(before.split("<li")[1:], today, strict=True):
+        clue, answer = tile.split("<details")
+        assert word.korean in clue and word.label_en not in clue.replace(word.korean, "")
+        assert word.label_en in answer
+    assert "1 of 3" in one_found and one_found.count("What is it?") == 2
+    assert f'src="https://s3.test/{photo.s3_key}?' in one_found
+    assert one_found.count('aria-label="Found"') == 1
+    assert "3 of 3" in all_found and "You found them all" in all_found
+    for html in (before, one_found, all_found):
+        assert 'data-photo="gallery"' in html  # the only way to the gallery
+
+
+def test_without_hunt_words_the_page_still_asks_for_a_photo(
+    client: TestClient, db_session: Session, at
+):
+    headers, _ = login(client, db_session, "me@example.com")
+
+    page = client.get("/today", headers=headers | {"HX-Request": "true"}).text
+
+    assert "이거 뭐예요?" in page and "Find these today" not in page
+    assert 'data-photo="camera"' in page and 'data-photo="gallery"' in page

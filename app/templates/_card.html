@@ -2,8 +2,15 @@
    Either new, from the CardOut the JSON API returns, or opened from My cards
    (from_deck), from a DeckCard. #}
 {% from "_speak.html" import speak %}
-{% from "_ui.html" import word_label, unverified_badge, level %}
+{% from "_ui.html" import word_label, unverified_badge, level, icon %}
 <article>
+  {% if card.hunt %}
+  {% set left = card.hunt.total - card.hunt.found %}
+  {# Over the top right corner of the photo: #screen-new is its positioned parent. #}
+  <p class="absolute top-6 right-5 flex h-10 items-center gap-2 rounded-full bg-base-content px-4 text-[0.9375rem] font-semibold text-base-100">
+    <span class="text-accent">{{ icon("check", 18, 3) }}</span>
+    {% if left %}{{ card.hunt.found }} of {{ card.hunt.total }} found{% else %}All {{ card.hunt.total }} found!{% endif %}</p>
+  {% endif %}
   <h1 class="relative -mt-12 leading-none">{{ word_label(card.korean, hero=True) }}</h1>
   <div class="mt-4 flex items-center gap-3">
     <p class="flex-1"><span class="text-[1.375rem] font-semibold">{{ card.label_en }}</span>
@@ -25,7 +32,11 @@
   <p class="mt-4 flex items-center gap-3 text-muted">{{ level(card.box) }} {{ card.next_review_at | due_label(now) | capitalize }}</p>
   {% else %}
   <div class="mt-4 flex gap-2.5">
+    {% if card.hunt and left %}
+    <a href="#today" class="btn btn-primary btn-xl flex-[1.5] px-3 text-[1.0625rem]">Find the {{ "last" if left == 1 else "next" }} one</a>
+    {% else %}
     <button type="button" data-photo="camera" class="btn btn-primary btn-xl flex-[1.5] px-3 text-[1.0625rem]">Take another photo</button>
+    {% endif %}
     <a href="#cards" class="btn btn-xl flex-1 border-base-300 bg-base-100 px-3 text-[1.0625rem]">My cards</a>
   </div>
   {% endif %}
