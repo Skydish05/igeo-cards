@@ -1,15 +1,19 @@
 {# HTMX fragment for the Review screen; rendered from the same ReviewNext as the JSON API. #}
 {% from "_speak.html" import speak %}
-{% from "_ui.html" import word_label, finder, level, unverified_badge %}
+{% from "_ui.html" import word_label, finder, level, unverified_badge, photo %}
 {% set card = review.card %}
 {% if card %}
 <p class="absolute top-8 right-5 font-semibold">{{ review.due_count }} card{{ "s" if review.due_count != 1 }} due</p>
 <article class="group/card">
-  {# Front: the English word, so the learner practises recalling the Korean.
-     Item 3 puts their photo here instead. #}
-  <div class="relative grid h-[38dvh] max-h-80 min-h-52 place-items-center rounded-[1.75rem] bg-base-100 p-12">
+  {# Front: the learner's own photo, so the thing itself asks for its Korean word.
+     Without one, the English word asks. The alt text must not name the thing.
+     Once the answer is open, the photo gives up the height the answer needs
+     (29.5rem), so the two grading buttons are on screen without scrolling. #}
+  <div class="relative h-[42dvh] max-h-[25rem] min-h-44 overflow-hidden rounded-[1.75rem] group-has-[details.answer[open]]/card:h-[clamp(11rem,100dvh_-_29.5rem,42dvh)]">
+    {% call photo(card.photo_url, "Your photo", corners=True) %}
     {{ finder("text-[#9db3aa]") }}
-    <p class="text-center font-display text-[2.5rem] leading-tight">{{ card.label_en }}</p>
+    <p class="p-12 text-center font-display text-[2.5rem] leading-tight">{{ card.label_en }}</p>
+    {% endcall %}
   </div>
   <div class="mt-8 text-center group-has-[details.answer[open]]/card:hidden">
     <h1 class="font-display text-[2.5rem] leading-tight" lang="ko">이거 뭐예요?</h1>
@@ -19,11 +23,12 @@
      buttons hidden until the learner has actually looked. #}
   <details class="answer group/answer">
     <summary class="btn btn-primary btn-xl mt-7 w-full text-[1.0625rem] group-open/answer:hidden">Show the word</summary>
-    {# Everything Korean is inside the answer, so nothing gives the word away. #}
+    {# Everything else is inside the answer, so nothing gives the word away. #}
     <div class="relative -mt-9 pl-4 leading-none">{{ word_label(card.korean, hero=True) }}</div>
     <div class="mt-5 flex items-center gap-3">
       <div class="flex-1">
-        <p class="text-lg text-muted">{{ card.romanization }}</p>
+        <p><span class="text-[1.375rem] font-semibold">{{ card.label_en }}</span>
+          <span class="ml-2 text-lg text-muted">{{ card.romanization }}</span></p>
         <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           {{ level(card.box) }}
           {% if card.topik_level %}<span>TOPIK {{ card.topik_level }}</span>{% endif %}

@@ -1,0 +1,9 @@
+{# HTMX fragment for one card opened from My cards; rendered from the same DeckCard
+   as the JSON API. Looks like a new card, but its photo comes from the server. #}
+{% from "_ui.html" import photo, finder %}
+<div class="relative h-[46dvh] max-h-[27rem] min-h-60 overflow-hidden">
+  {% call photo(card.photo_url, "Your photo of: " ~ card.label_en) %}
+  <div class="absolute inset-x-0 top-16 bottom-0">{{ finder("text-[#9db3aa]") }}</div>{# below the close button #}
+  {% endcall %}
+</div>
+<div class="px-5 pb-8">{% include "_card.html" %}</div>

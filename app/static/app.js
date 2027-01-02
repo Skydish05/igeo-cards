@@ -36,19 +36,26 @@ const OFFLINE = "Could not reach the server. Check your connection and try again
 
 const SCREENS = {
   out: ["welcome", "login", "signup"],
-  in: ["today", "cards", "review", "new"],
+  in: ["today", "cards", "card", "review", "new"],
 };
 const WITH_MENU = ["today", "cards"];  // the others are one task, with a close button
 let loggedIn = false;
 let screen = null;
+let deckScroll = 0;
+history.scrollRestoration = "manual";  // showScreen() decides, not the browser
 
-// Shows the screen named in the address. An unknown name, or one for the other
-// sign-in state, falls back to the first screen.
+// Shows the screen named in the address, e.g. #today, or #card/12 for one card.
+// An unknown name, or one for the other sign-in state, falls back to the first.
 function showScreen() {
   const names = loggedIn ? SCREENS.in : SCREENS.out;
-  screen = location.hash.slice(1);
-  // "new" needs a photo, which a reloaded page no longer has.
-  if (!names.includes(screen) || (screen === "new" && !$("photo").src)) screen = names[0];
+  const previous = screen;
+  if (previous === "cards") deckScroll = window.scrollY;
+  const [name, cardId] = location.hash.slice(1).split("/");
+  const canShow = names.includes(name)
+    // "new" needs a photo, which a reloaded page no longer has.
+    && (name !== "new" || $("photo").src)
+    && (name !== "card" || /^\d+$/.test(cardId));
+  screen = canShow ? name : names[0];
 
   const sectionId = `screen-${["login", "signup"].includes(screen) ? "auth" : screen}`;
   document.querySelectorAll("[data-screen]").forEach((s) => { s.hidden = s.id !== sectionId; });
@@ -62,7 +69,17 @@ function showScreen() {
   });
   if (sectionId === "screen-auth") setUpAuthForm(screen === "signup");
   showError("");
+  // Closing a card returns to the same place in the deck, with the pages that
+  // "Show more" added. A card that was removed has emptied it (see below).
+  if (screen === "cards" && previous === "card" && $("deck").childElementCount) {
+    window.scrollTo(0, deckScroll);
+    return;
+  }
   window.scrollTo(0, 0);
+  if (screen === "card") {
+    $("card-detail").replaceChildren();  // not the last card while this one loads
+    htmx.ajax("GET", `/cards/${cardId}`, "#card-detail");
+  }
   // Sections that show server data listen for this (hx-trigger="show").
   $(sectionId).querySelectorAll('[hx-trigger^="show"]').forEach((s) => htmx.trigger(s, "show"));
 }
@@ -146,7 +163,7 @@ function logOut() {
   localStorage.removeItem(TOKEN_KEY);
   loggedIn = false;
   // Nothing of this account may stay on a shared phone.
-  for (const id of ["result", "deck", "review-card", "today-summary", "whoami"]) $(id).replaceChildren();
+  for (const id of ["result", "deck", "card-detail", "review-card", "today-summary", "whoami"]) $(id).replaceChildren();
   URL.revokeObjectURL($("photo").src);
   $("photo").removeAttribute("src");
 }
@@ -212,8 +229,11 @@ document.body.addEventListener("htmx:beforeSwap", (event) => {
 // A failed photo is explained on its own screen; anything else, or a photo whose
 // screen was left, in the bar at the top.
 function requestFailed(event, message) {
-  if (isPhotoForm(event.detail.elt) && screen === "new") photoFailed(message);
-  else showError(message);
+  if (isPhotoForm(event.detail.elt) && screen === "new") return photoFailed(message);
+  // A card that can't be opened (removed on another device, or offline) would
+  // leave an empty screen, so go back to the deck and say why there.
+  if (screen === "card" && !$("card-detail").childElementCount) goTo("cards", { replace: true });
+  showError(message);
 }
 
 // HTMX doesn't swap 4xx/5xx responses; show the API's message instead.
@@ -226,6 +246,22 @@ document.body.addEventListener("htmx:responseError", async (event) => {
   requestFailed(event, await errorMessage(new Response(xhr.responseText, { status: xhr.status })));
 });
 document.body.addEventListener("htmx:sendError", (event) => requestFailed(event, OFFLINE));
+
+// A removed card must not stay in the deck that closing it returns to.
+document.body.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.successful && event.detail.requestConfig.verb === "delete") $("deck").replaceChildren();
+});
+
+// ---- Photos on cards ----
+
+// A photo that can't be loaded (its link expired, or S3 has a problem) gives way
+// to what the card shows without one. "error" doesn't bubble, hence the capture.
+document.addEventListener("error", (event) => {
+  const picture = event.target.closest?.("[data-card-photo]");
+  if (!picture) return;
+  picture.nextElementSibling.hidden = false;
+  picture.remove();
+}, true);
 
 // ---- Speech ----
 

@@ -119,12 +119,8 @@ def test_htmx_deck_is_html_with_a_show_more_button(client: TestClient, db_sessio
     assert first.headers["content-type"].startswith("text/html")
     assert "3 cards" in first.text and "a-ko" in first.text and "b-ko" in first.text
     assert 'hx-get="/cards?offset=2&limit=2"' in first.text
-    assert 'data-speak="a-ko"' in first.text and 'data-speak="c-ko"' in last.text
-    # These words have no example sentence yet, so there is nothing to read out.
-    assert "Listen to the sentence" not in first.text
-    # And the deck doesn't ask for them: a page of new words would start a
-    # Gemini call per card at once.
-    assert "Example sentence coming later" in first.text
+    # The deck doesn't ask for sentences: a page of new words would start a
+    # Gemini call per card at once. They're on each card's own screen.
     assert "/sentence" not in first.text
     # A later page is just more list items: no header, and no button after the last page.
     assert "c-ko" in last.text and "3 cards" not in last.text and "Show more" not in last.text
@@ -165,15 +161,55 @@ def test_due_label(delta: timedelta, label: str):
     assert due_label(NOW + delta, now=NOW) == label
 
 
-def test_htmx_deck_shows_the_sentence_with_a_hidden_translation(
-    client: TestClient, db_session: Session
-):
+def test_one_card_is_the_same_as_in_the_deck(client: TestClient, db_session: Session):
     headers, me = login(client, db_session, "me@example.com")
-    word = add_card(db_session, me, "cup").word
+    card = add_card(db_session, me, "cup")
+    add_card(db_session, me, "banana")
+
+    response = client.get(f"/cards/{card.id}", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["label_en"] == "cup"
+    assert response.json() in client.get("/cards", headers=headers).json()["items"]
+
+
+def test_cannot_open_someone_elses_card(client: TestClient, db_session: Session):
+    headers, _ = login(client, db_session, "me@example.com")
+    _, other = login(client, db_session, "other@example.com")
+    theirs = add_card(db_session, other, "cup")
+
+    # The same answer as for a card that doesn't exist, so ids can't be probed.
+    for card_id in (theirs.id, 999_999):
+        response = client.get(f"/cards/{card_id}", headers=headers)
+        assert (response.status_code, response.json()) == (404, {"detail": "Card not found"})
+    assert client.get(f"/cards/{theirs.id}").status_code == 401
+
+
+def test_every_card_in_the_grid_opens_its_own_screen(client: TestClient, db_session: Session):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+    word = card.word
     word.example, word.example_en = "컵이 있어요.", "There is a cup."
     db_session.flush()
+    headers |= {"HX-Request": "true"}
 
-    response = client.get("/cards", headers=headers | {"HX-Request": "true"})
+    deck = client.get("/cards", headers=headers).text
+    screen = client.get(f"/cards/{card.id}", headers=headers).text
 
-    assert 'data-speak="컵이 있어요."' in response.text
-    assert "Show the English" in response.text and "There is a cup." in response.text
+    assert f'href="#card/{card.id}"' in deck
+    # What the grid has no room for is on the card's screen.
+    assert "컵이 있어요." not in deck and "data-speak" not in deck
+    assert 'data-speak="cup-ko"' in screen and 'data-speak="컵이 있어요."' in screen
+    assert "Show the English" in screen and "There is a cup." in screen
+    assert "cup-rom" in screen and "TOPIK level 1" in screen
+    # It isn't a new card, so none of the words for one.
+    assert "Already in your deck" not in screen
+
+
+def test_a_cards_screen_asks_for_a_missing_sentence(client: TestClient, db_session: Session):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+
+    screen = client.get(f"/cards/{card.id}", headers=headers | {"HX-Request": "true"}).text
+
+    assert f'hx-get="/words/{card.word_id}/sentence" hx-trigger="load"' in screen

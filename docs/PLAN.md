@@ -42,7 +42,7 @@ These stay. The phases below change some of them.
 - Register/login with Argon2 and JWT, `GET /me`
 - `POST /cards/from-photo`: type and size checks, resizing, S3 upload, the `words` cache, SigLIP 2 zero-shot recognition through the model service, and Gemini example sentences validated with Pydantic and retried
 - Low-score picker: `POST /photos/{id}/label` when the recognition score is below `RECOGNITION_MIN_SCORE`
-- Deck (`GET /cards` with paging and a box filter), `DELETE /cards/{id}`
+- Deck (`GET /cards` with paging and a box filter), `GET /cards/{id}`, `DELETE /cards/{id}`
 - Leitner review (`/review/next`, `/review/{card_id}`)
 - "This is wrong" feedback (`POST /feedback`)
 - Browser text-to-speech for the word and sentence
@@ -267,7 +267,7 @@ Six screens are mocked up: Today, New card, My cards, Review, Listening round, W
 
 - [x] Keep each card's photo: an 800 px thumbnail under `thumbs/` and `photos.thumb_key`, deleted with the card. `app.sync_thumbnails` runs on every deploy: it makes missing copies (photos already in S3, or a moment when S3 failed) and deletes leftovers. **Deploy before Jan 10, 2027, 09:00 KST:** the 30-day rule on originals is already live, and that's when it deletes the first 7 photos
 - [x] The new look: compiled Tailwind/DaisyUI theme instead of the in-browser build, self-hosted Korean fonts, bottom menu, Photo button that opens the camera, Welcome screen (email sign-in for now). `GET /today` so far holds only the cards due; the camera, picker, "Unverified" badge, empty and error states are designed too
-- [ ] The photo on the new card, in the deck grid and on the review card, through presigned URLs
+- [x] The photo on the new card, in the deck grid and on the review card, through presigned URLs that are reused for 10 minutes so the phone can keep the pictures. A tile opens the card's own screen (`GET /cards/{id}`), which has the sentence, the sound and "This is wrong"
 - [ ] Daily hunt: `hunt` column in `labels_ko.csv`, `daily_hunt_words`, and the Today screen
 - [ ] Review history (`reviews`) and the streak
 - [ ] Listening round

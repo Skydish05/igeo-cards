@@ -454,6 +454,31 @@ def list_cards(
     return deck
 
 
+@router.get(
+    "/cards/{card_id}",
+    response_model=DeckCard,
+    responses={404: {"description": "No such card in this user's deck"}},
+)
+def get_card(
+    card_id: int,
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    now: Now,
+    storage: Annotated[PhotoStorage, Depends(get_storage)],
+) -> DeckCard | Response:
+    mine = select(UserCard).where(UserCard.id == card_id, UserCard.user_id == user.id)
+    card = db.scalars(mine).first()
+    # 404 (not 403) for another user's card, as in review: ids can't be probed.
+    if card is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Card not found")
+    out = to_deck_card(card, storage)
+    if wants_html(request):
+        context = {"card": out, "from_deck": True, "now": now}
+        return templates.TemplateResponse(request, "_card_screen.html", context)
+    return out
+
+
 @router.delete(
     "/cards/{card_id}",
     status_code=status.HTTP_204_NO_CONTENT,

@@ -100,9 +100,9 @@ Design points:
 
 ### 3.4 Review
 
-As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the English word and asks "이거 뭐예요?"; the Korean word, its level and the Listen button are only in the answer.
+As built: `GET /review/next` picks the earliest due card using the index on `(user_id, next_review_at)`. A correct answer moves the card up one box (intervals 1, 2, 4, 8, 16 days). A wrong answer sends it back to box 1. The card's front shows the user's own photo and asks "이거 뭐예요?", so the prompt is the thing itself and not an English word to translate. The English and Korean words, the level and the Listen button are only in the answer, and the photo's alt text doesn't name the object either. A card without a photo, or whose photo doesn't load, asks with the English word. The photo is the card's 800 px thumbnail, through a presigned link (section 4).
 
-Planned (phase 3b): the front shows the user's own photo, so the prompt is the thing itself and not an English word to translate. The photo is the card's 800 px thumbnail (section 4), served through a presigned S3 URL that expires after a few minutes. A card whose photo is gone keeps the English prompt. Each answer also writes a `reviews` row in the same transaction as the box change.
+Planned (phase 3b): each answer also writes a `reviews` row in the same transaction as the box change.
 
 ### 3.5 Deploy and rollback
 
@@ -140,6 +140,8 @@ Planned (phase 3b). These give people a reason to open the app again. None of th
 The bucket has Block Public Access on. Nothing is served from S3 directly except through short-lived presigned URLs.
 
 **Thumbnails** (`app/services/thumbnails.py`): only a photo that a card uses gets one, so a photo that made no card is really gone after 30 days. A second photo of the same object gets none either, because the card keeps its first photo. The copy is made after the card is committed, and a failure is logged instead of raised: an S3 hiccup costs the picture for a while, never the card. Deleting works the same way, and `thumb_key` is cleared only once S3 has deleted the file, so the database always knows what is left over. `app.sync_thumbnails` then repairs both cases on the next deploy.
+
+**Photo links** (`PhotoStorage.link`): an `<img>` can't send the login token, so `GET /cards`, `GET /cards/{id}` and `GET /review/next` return a presigned URL for each card's thumbnail, and only for the signed-in user's own cards. Signing is local maths, with no request to S3. A link works for an hour at most, and whoever has it can open that one photo until then. Every signing gives a different URL, which a browser would download again, so the API hands out the same link for 10 minutes and the browser may keep the picture that long. Not longer: a link also dies with the instance role's temporary credentials that signed it, and boto3 may use those until about 10 minutes before they expire. The links are remembered in the API's memory; with a second API instance (section 9) the only loss is some repeated downloads. Links are signed for the bucket's regional address, because the global one redirects for a new bucket and a signature doesn't survive that. When a picture can't be loaded, `app.js` shows what a card without a photo shows.
 
 **Vector search:** with a few thousand words an exact scan is fast enough. Add an HNSW index when `EXPLAIN ANALYZE` shows the scan matters (likely in the tens of thousands of rows). The index makes results approximate, so the eval would need to be re-checked after adding it.
 

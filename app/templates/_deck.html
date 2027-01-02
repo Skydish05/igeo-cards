@@ -1,8 +1,7 @@
 {# HTMX fragment for the My cards screen; rendered from the same CardList as the JSON API.
    Later pages (offset > 0) render only their list and button: they replace the
    "Show more" button in place, so the list grows without reloading the top. #}
-{% from "_speak.html" import speak %}
-{% from "_ui.html" import word_label, level, unverified_badge, finder %}
+{% from "_ui.html" import word_label, level, unverified_badge, finder, photo %}
 {% if offset == 0 %}
 {% if not deck.total %}
 <div class="relative mt-4 grid min-h-72 place-content-center gap-1 rounded-[1.75rem] bg-base-100 p-10 text-center">
@@ -14,31 +13,24 @@
 <p class="mb-3 text-muted">{{ deck.total }} card{{ "s" if deck.total != 1 }}</p>
 {% endif %}
 {% endif %}
-<ul class="space-y-3">
+<ul class="grid grid-cols-2 gap-x-3 gap-y-3.5 {{ 'mt-3.5' if offset }}">
   {% for card in deck.items %}
-  <li class="rounded-box bg-base-100 px-4 pt-4 pb-1.5">
-    <div class="flex items-start gap-3">
-      <div class="min-w-0 flex-1">
-        <p>{{ word_label(card.korean) }}</p>
-        <p class="mt-2"><span class="text-lg font-semibold">{{ card.label_en }}</span>
-          <span class="ml-1 text-muted">{{ card.romanization }}</span></p>
-      </div>
-      {{ speak(card.korean, "Listen to the word") }}
+  {# The sentence, sound and "This is wrong" are on the card's own screen. #}
+  <li><a href="#card/{{ card.card_id }}" class="block rounded-box">
+    <div class="relative aspect-[6/5] overflow-hidden rounded-box">
+      {% call photo(card.photo_url) %}{{ finder("text-[#9db3aa]", small=True) }}{% endcall %}
+      {% if card.unverified %}<div class="absolute top-2.5 right-2.5">{{ unverified_badge() }}</div>{% endif %}
+      <div class="absolute inset-x-2.5 bottom-3">{{ word_label(card.korean, size="text-[1.625rem]" if card.korean | length <= 4 else "text-xl") }}</div>
     </div>
-    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+    <div class="flex items-center justify-between gap-2 px-1 pt-1.5">
+      <span class="truncate font-semibold">{{ card.label_en }}</span>
       {{ level(card.box) }}
-      <span>{{ card.next_review_at | due_label(now) | capitalize }}</span>
-      {% if card.topik_level %}<span>TOPIK {{ card.topik_level }}</span>{% endif %}
-      {% if card.unverified %}{{ unverified_badge() }}{% endif %}
-    </p>
-    <div class="mt-3 border-t border-base-300 pt-2">
-      {% with s=card, fetch=False %}{% include "_sentence.html" %}{% endwith %}
     </div>
-  </li>
+  </a></li>
   {% endfor %}
 </ul>
 {% if next_offset is not none %}
-<button class="btn btn-xl mt-3 w-full border-base-300 bg-base-100 text-[1.0625rem]"
+<button class="btn btn-xl mt-4 w-full border-base-300 bg-base-100 text-[1.0625rem]"
         hx-get="/cards?offset={{ next_offset }}&limit={{ limit }}{% if box %}&box={{ box }}{% endif %}"
         hx-target="this" hx-swap="outerHTML">
   Show more

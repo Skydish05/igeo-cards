@@ -51,7 +51,8 @@ def test_every_link_between_screens_leads_to_one():
     page = TestClient(create_app()).get("/").text
     markup = page + "".join(path.read_text() for path in (APP_DIR / "templates").glob("_*.html"))
 
-    links = set(re.findall(r'href="#(\w+)"', markup))
+    # "#today", or "#card/12" for one card.
+    links = set(re.findall(r'href="#(\w+)["/]', markup))
     assert links and links <= screens
     # An element with a screen's name as its id would make the browser scroll to it.
     assert screens.isdisjoint(re.findall(r'\bid="([^"]+)"', markup))

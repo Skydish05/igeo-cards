@@ -1,8 +1,8 @@
 {# A word's example sentence. `s` has word_id, example and example_en.
-   fetch=True (new card, review card): a missing sentence is asked for once,
-   by GET /words/{id}/sentence, which replaces this block.
-   fetch=False (the deck, and that route's own reply): just "coming later", so
-   a page of 20 new cards doesn't start 20 Gemini calls at once. #}
+   fetch=True (a card's screen, a review card): a missing sentence is asked for
+   once, by GET /words/{id}/sentence, which replaces this block.
+   fetch=False (that route's own reply): just "coming later", so a sentence that
+   can't be written now isn't asked for in a loop. #}
 {% from "_speak.html" import speak %}
 {% if s.example %}
 <div>

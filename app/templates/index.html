@@ -92,6 +92,12 @@
     <div id="deck" aria-live="polite" hx-get="/cards" hx-trigger="show"></div>
   </section>
 
+  {# One card from the deck: #card/12. app.js loads it, since the address has the id. #}
+  <section id="screen-card" data-screen hidden class="relative">
+    <a href="#cards" aria-label="Close" class="btn btn-circle btn-lg absolute top-5 left-5 z-10 border-0 bg-base-100">{{ icon("close", 24, 2.4) }}</a>
+    <div id="card-detail" aria-live="polite"></div>
+  </section>
+
   <section id="screen-review" data-screen hidden class="relative px-5 pt-5 pb-8">
     <a href="#today" aria-label="Close" class="btn btn-circle btn-lg mb-5 border-0 bg-base-100">{{ icon("close", 24, 2.4) }}</a>
     {# Also reloads itself when an answer is accepted (the HX-Trigger from POST /review). #}
@@ -103,7 +109,7 @@
   <section id="screen-new" data-screen hidden>
     <div class="relative h-[46dvh] max-h-[27rem] min-h-60 overflow-hidden bg-base-300">
       <img id="photo" alt="Your photo" class="size-full object-cover">
-      <div class="absolute inset-8">{{ finder() }}</div>
+      <div class="absolute inset-x-8 top-14 bottom-8">{{ finder() }}</div>
       <a href="#today" aria-label="Close" class="btn btn-circle btn-lg absolute top-5 left-5 border-0 bg-base-100">{{ icon("close", 24, 2.4) }}</a>
     </div>
     <div class="px-5 pb-8">

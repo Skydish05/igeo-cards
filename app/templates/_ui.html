@@ -21,8 +21,20 @@
 <span class="word-label {{ 'stick' if hero }} {{ size }}" lang="ko">{{ text }}</span>
 {%- endmacro %}
 
-{% macro finder(color="text-white") -%}
-<span class="finder {{ color }}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+{% macro finder(color="text-white", small=False) -%}
+<span class="finder {{ 'small' if small }} {{ color }}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+{%- endmacro %}
+
+{# The user's own photo, filling its (relative) parent. The {% call %} body is what
+   shows without one: no copy, or a link that no longer works (app.js then swaps
+   the two). It stays hidden under a photo, so a screen reader doesn't read the
+   answer of a review card aloud. #}
+{% macro photo(url, alt="", corners=False) -%}
+{% if url %}<div data-card-photo class="absolute inset-0 bg-base-300">
+  <img src="{{ url }}" alt="{{ alt }}" loading="lazy" decoding="async" class="size-full object-cover">
+  {% if corners %}{{ finder() }}{% endif %}
+</div>{% endif %}
+<div {{ "hidden" if url }} class="absolute inset-0 grid place-items-center bg-base-100">{{ caller() }}</div>
 {%- endmacro %}
 
 {# How well a word is known: its Leitner box (1 to 5) as five small squares. #}
@@ -34,5 +46,5 @@
 
 {# Gemini proposed this word and no person has checked it yet (rule 1). #}
 {% macro unverified_badge() -%}
-<span class="badge badge-outline badge-warning font-semibold" title="Suggested by AI, not yet checked by a person">Unverified</span>
+<span class="badge badge-outline badge-warning bg-base-100 font-semibold" title="Suggested by AI, not yet checked by a person">Unverified</span>
 {%- endmacro %}

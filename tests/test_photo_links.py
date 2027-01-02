@@ -171,3 +171,64 @@ def test_a_bigger_deck_needs_no_more_queries(
         add_photo(db_session, add_card(db_session, me, label), f"more-{n}")
 
     assert queries_for_the_deck() == with_one
+
+
+def test_the_pages_show_the_photo_and_hide_what_replaces_it(
+    client: TestClient, db_session: Session, storage: PhotoStorage
+):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+    photo = add_photo(db_session, card, "a1")
+    headers |= {"HX-Request": "true"}
+
+    deck = client.get("/cards", headers=headers).text
+    screen = client.get(f"/cards/{card.id}", headers=headers).text
+
+    for html in (deck, screen):
+        assert f'<img src="https://s3.test/thumbs/{me.id}/a1.jpg?sig=1"' in html
+        assert 'loading="lazy"' in html
+        # app.js shows this part instead when the photo can't be loaded.
+        assert "<div hidden" in html
+    assert 'alt="Your photo of: cup"' in screen
+    # A report is about a photo, so the form needs its id.
+    assert f'name="photo_id" value="{photo.id}"' in screen
+
+
+def test_a_card_without_a_photo_still_has_a_tile_and_a_screen(
+    client: TestClient, db_session: Session, storage: PhotoStorage
+):
+    headers, me = login(client, db_session, "me@example.com")
+    card = add_card(db_session, me, "cup")
+    headers |= {"HX-Request": "true"}
+
+    deck = client.get("/cards", headers=headers).text
+    screen = client.get(f"/cards/{card.id}", headers=headers).text
+
+    for html in (deck, screen):
+        assert "cup-ko" in html and "<img" not in html and "<div hidden" not in html
+    assert "This is wrong" not in screen  # no photo to report on
+
+
+def test_the_review_photo_asks_without_giving_the_word_away(
+    client: TestClient, db_session: Session, storage: PhotoStorage
+):
+    headers, me = login(client, db_session, "me@example.com")
+    card = make_due(add_card(db_session, me, "cup"), db_session, timedelta(0))
+    headers |= {"HX-Request": "true"}
+
+    def front_and_answer() -> tuple[str, str]:
+        front, answer = client.get("/review/next", headers=headers).text.split("<details", 1)
+        return front, answer
+
+    front, answer = front_and_answer()
+    assert "<img" not in front
+    assert "cup" in front and "cup-ko" not in front  # the English word asks
+
+    add_photo(db_session, card, "a1")
+    front, answer = front_and_answer()
+    shown, hidden = front.split("<div hidden", 1)
+    assert 'alt="Your photo"' in shown and "a1.jpg" in shown
+    assert "cup" not in shown  # not even to a screen reader
+    assert "cup" in hidden  # but ready if the photo can't be loaded
+    assert "cup-ko" not in front
+    assert "cup-ko" in answer and "cup-rom" in answer
